@@ -38,4 +38,7 @@ check(lines.length===2 && lines[0]==='Hello there','split PDF lines');
 const long=Reader.collector('long.txt',1000);
 long.add('a'.repeat(1000));
 check(long.doc.lines[1].text.length===300,'long line split');
+check(Rag.validate('The pilot budget is ₹320,000.',budget)?.includes('['+slide.id+']'),'unique verbatim support');
+check(!Rag.validate('The pilot budget is ₹320,000.',[slide,slide]),'ambiguous output');
+check(!Rag.validate('The pilot budget is ₹320,000,000.',budget),'invented amount');
 console.log(passed+' checks passed');

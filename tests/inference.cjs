@@ -9,6 +9,14 @@ const assert=require('node:assert/strict');
     page.on('pageerror',e=>console.error(e.message));
     page.on('requestfailed',r=>console.error(new URL(r.url()).hostname,r.failure().errorText));
     await page.goto('http://127.0.0.1:8080/');
+    // Log synthetic model output for diagnosis, never user documents.
+    await page.evaluate(()=>{
+      const validate=Rag.validate;
+      Rag.validate=(answer,passages)=>{
+        console.log('Synthetic model output',answer);
+        return validate(answer,passages);
+      };
+    });
     await page.click('#mode');
     await page.locator('.option').last().click();
     await page.click('#sample');

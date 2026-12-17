@@ -25,7 +25,7 @@ In [Pages settings](https://github.com/hishitm/folio-rag/settings/pages), choose
 
 - `reader.js` reads local bytes. It groups PDF text runs by vertical position, reads Office XML from a bounded ZIP reader and extracts text from legacy Office streams. Blank lines are omitted. Whitespace is normalized and long lines split at 700 characters.
 - `rag.js` indexes each extracted line with its source position. BM25-style lexical ranking, simple English stemming, query expansion, date and amount boosts, and limited previous-question context select up to eight passages. Short labels can include the next line in the same section. Summary queries sample lines across the text.
-- `model.js` runs [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) through [Transformers.js](https://huggingface.co/docs/transformers.js/en/guides/dtypes) in a dedicated browser worker. Only the selected passages and questions are used as prompt context. Model output must include in-range citation IDs. The app also checks numeric literals against cited text. Failed checks display source excerpts.
+- `model.js` runs [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) through [Transformers.js](https://huggingface.co/docs/transformers.js/en/guides/dtypes) in a dedicated browser worker. Only the selected passages and questions are used as prompt context. Model output must include in-range citation IDs or quote a unique matching span that the app can cite directly. The app also checks numeric literals against cited text. Failed checks display source excerpts.
 - `app.js` handles chat, attachment previews, history and citation navigation. `index.html`, `style.css` and `mark.svg` define the UI.
 
 ## Formats and limits
