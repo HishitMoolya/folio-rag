@@ -313,7 +313,7 @@ async function answer(turn,previous){
   turn.facts=[];turn.message='';
   const review=Reason.isReview(question);
   const typeOnly=/\b(what (kind|type|sort) of (file|document)|identify (the |this )?(document|file) type|what document is this)\b/i.test(question);
-  if(!question || typeOnly){
+  if(!question || (typeOnly && !review && !/summar|explain|why| and /i.test(question))){
     turn.facts.push(overview(docs,issues));
     turn.message=!question?'What would you like to know?':'';
     return;

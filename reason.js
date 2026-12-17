@@ -126,6 +126,7 @@ const Reason=(()=>{
     const work=/\b(exp|experience|worked|work history|work experience|employment|employers?|career|jobs?|internships?|employed|companies)\b/i.test(question);
     if(!/\b(how (many|long|much)|total|calculate|duration|combined|years?|yrs?|months?|tenure|where|when|list|which companies|work history|timeline|length)\b/i.test(question))return;
     if(!work && !/\b(duration|timeline|how long|years|months|periods|tenure)\b/i.test(question))return;
+    if(!work && /\b(cost|money|amount|refund|payment|fees?|sales|revenue|price)\b/i.test(question))return;
     const results=[];
     for(const d of docs){
       let rows=d.facts.periods.filter(r=>!work||r.work);
