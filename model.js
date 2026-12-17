@@ -6,8 +6,10 @@ self.onmessage=async({data:messages})=>{
       const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2');
       env.allowLocalModels=false;
       env.backends.onnx.wasm.numThreads=1;
+      const adapter=await self.navigator.gpu?.requestAdapter().catch(()=>null);
+      const device=adapter?'webgpu':'wasm';
       model=await pipeline('text-generation','onnx-community/Qwen2.5-0.5B-Instruct',{
-        device:'webgpu',dtype:'q4',
+        device,dtype:'q4',
         progress_callback(info){
           if(info.status==='progress' && info.total>1e6)
             self.postMessage({status:'Loading local AI · '+Math.round(info.progress)+'%'});
@@ -19,6 +21,7 @@ self.onmessage=async({data:messages})=>{
     const output=result[0].generated_text;
     self.postMessage({text:typeof output==='string'?output:output.at(-1).content});
   }catch(e){
-    self.postMessage({error:'Could not run Local AI. Check WebGPU, free memory and the model download.'});
+    console.warn('Local inference failed',e.message);
+    self.postMessage({error:'Could not run Local AI. Check available memory and the model download.'});
   }
 };

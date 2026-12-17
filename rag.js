@@ -112,7 +112,7 @@ const Rag = (() => {
   }
   function validate(answer,passages) {
     const ids=[...answer.matchAll(/\[(\d+)\]/g)].map(m=>Number(m[1]));
-    if(!ids.length || ids.some(n=>!passages[n-1]) || /UNKNOWN/i.test(answer)) return null;
+    if(/\[0\d+\]/.test(answer) || !ids.length || ids.some(n=>!passages[n-1]) || /UNKNOWN/i.test(answer)) return null;
     const evidence=ids.map(n=>passages[n-1].text).join(' ').replaceAll(',','');
     const numbers=answer.replace(/\[\d+\]/g,'').replaceAll(',','').match(/\d+(?:\.\d+)?/g)||[];
     if(numbers.some(n=>!evidence.match(/\d+(?:\.\d+)?/g)?.includes(n))) return null;

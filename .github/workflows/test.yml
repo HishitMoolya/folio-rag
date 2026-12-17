@@ -26,3 +26,10 @@ jobs:
           server=$!
           trap 'kill "$server"' EXIT
           node tests/browser.cjs
+      - name: Verify a real model answer in Chromium
+        if: github.event_name != 'pull_request'
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          node tests/inference.cjs

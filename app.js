@@ -108,8 +108,7 @@ $('mode').onclick=()=>{
     const b=button(label,()=>modeChoice(value),'option'+(ai===value?' active':''));
     b.append(el('small','',detail));return b;
   };
-  const local=option('Local AI',navigator.gpu?'Generate answers with Qwen2.5 0.5B using WebGPU. The first question downloads several hundred MB. Use Wi-Fi.':'WebGPU is unavailable here. Try a recent Chrome or Edge on HTTPS or localhost.',true);
-  local.disabled=!navigator.gpu;
+  const local=option('Local AI','Generate answers with Qwen2.5 0.5B. First use downloads several hundred MB. Uses WebGPU when available, otherwise a slower CPU mode.',true);
   modal('Answer mode',option('Quick answers','See the most relevant lines immediately, with exact citations.',false),local,
     para('Both modes run on this device. If generation fails or returns invalid citations, Folio shows the original passages.'));
 };

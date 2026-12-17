@@ -13,7 +13,7 @@ python -m http.server 8080 --bind 127.0.0.1
 Open [localhost:8080](http://localhost:8080). On Windows you can use `py` instead of `python`. Serve the files over HTTP so the browser can start the AI worker.
 
 1. Select **Try a sample**, use **+**, or drop files onto the chat. Click a file to preview its extracted lines.
-2. Select **Quick answers → Local AI** for generated answers. The first AI query downloads a quantized model of several hundred MB and requires WebGPU. Quick answers is the default and displays verbatim passages without that download.
+2. Select **Quick answers → Local AI** for generated answers. The first AI query downloads a quantized model of several hundred MB and uses WebGPU when available, with a slower CPU path for browsers without a GPU adapter. Quick answers is the default and displays verbatim passages without that download.
 3. Press the arrow with the question blank to start reading, or ask a question immediately. The arrow stays disabled until at least one file has readable text. Try “What is the approved budget?” with the sample.
 4. Click a citation to inspect the source. Add more documents with a follow-up question, or start a new chat to change the source set.
 
@@ -25,7 +25,7 @@ In [Pages settings](https://github.com/hishitm/folio-rag/settings/pages), choose
 
 - `reader.js` reads local bytes. It groups PDF text runs by vertical position, reads Office XML from a bounded ZIP reader and extracts text from legacy Office streams. Blank lines are omitted. Whitespace is normalized and long lines split at 700 characters.
 - `rag.js` indexes each extracted line with its source position. BM25-style lexical ranking, simple English stemming, query expansion, date and amount boosts, and limited previous-question context select up to eight passages. Short labels can include the next line in the same section. Summary queries sample lines across the text.
-- `model.js` runs [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) through [Transformers.js](https://huggingface.co/docs/transformers.js/en/guides/dtypes) in a WebGPU worker. Only the selected passages and questions are used as prompt context. Model output must include in-range citation IDs. The app also checks numeric literals against cited text. Failed checks display source excerpts.
+- `model.js` runs [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) through [Transformers.js](https://huggingface.co/docs/transformers.js/en/guides/dtypes) in a dedicated browser worker. Only the selected passages and questions are used as prompt context. Model output must include in-range citation IDs. The app also checks numeric literals against cited text. Failed checks display source excerpts.
 - `app.js` handles chat, attachment previews, history and citation navigation. `index.html`, `style.css` and `mark.svg` define the UI.
 
 ## Formats and limits
@@ -58,4 +58,4 @@ npx playwright install chromium --only-shell
 node tests/browser.cjs
 ```
 
-The suite covers both session starts, mobile width, session switching, citation navigation and synthetic Office and PDF fixtures. It needs internet for PDF.js. To check generation manually, switch to Local AI on a WebGPU device, ask the sample budget question and verify the citation opens the line containing ₹480,000. The browser suite does not download the AI model.
+The suite covers both session starts, mobile width, session switching, citation navigation and synthetic Office and PDF fixtures. It needs internet for PDF.js. To check generation manually, switch to Local AI on a WebGPU device, ask the sample budget question and verify the citation opens the line containing ₹480,000. The browser suite skips model downloads by default. Run `node tests/inference.cjs` with the local server active to download the model and test a real generated answer using CPU inference.
