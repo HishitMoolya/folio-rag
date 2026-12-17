@@ -10,6 +10,8 @@
   <link rel="icon" href="./mark.svg">
   <script defer src="./reader.js"></script>
   <script defer src="./rag.js"></script>
+  <script defer src="./vectors.js"></script>
+  <script defer src="./reason.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -26,14 +28,14 @@
     <footer>
       <button class="nav" id="theme"><i data-icon="moon"></i><span>Dark mode</span></button>
       <button class="nav" id="help"><i data-icon="help"></i>Help & privacy</button>
-      <div class="local"><i data-icon="shield"></i><div><b>On this device</b><small>Chats clear when you reload</small></div></div>
+      <div class="local"><i data-icon="shield"></i><div><b>On this device</b><small>Local vector storage</small></div></div>
     </footer>
   </aside>
   <main>
     <header>
       <button id="showNav" class="icon" data-icon="panel" aria-label="Open sidebar"></button>
       <strong>Document chat</strong>
-      <button id="mode"><i data-icon="spark"></i><span>Quick answers</span><i data-icon="down"></i></button>
+      <button id="mode"><i data-icon="spark"></i><span>Local AI</span><i data-icon="down"></i></button>
     </header>
     <div id="workspace">
       <section id="welcome">
@@ -68,7 +70,7 @@
           </g>
         </svg>
         <h1>Ask your documents</h1>
-        <p>Get answers with citations you can check.</p>
+        <p>Connect facts, check for errors, and trace each answer.</p>
       </section>
       <div id="thread" role="log" aria-live="polite" aria-label="Conversation" hidden><div id="messages"></div></div>
       <div id="bottom">
@@ -83,6 +85,7 @@
             <button type="submit" class="circle" id="send" data-icon="up" aria-label="Start chat" disabled></button>
           </div>
         </form>
+        <div id="firstRun">Local models download on first use. Your files stay in this browser.</div>
         <div id="below"><span>PDF, Word, PowerPoint, Excel & more</span><button id="sample"><i data-icon="file"></i>Try a sample</button></div>
       </div>
     </div>

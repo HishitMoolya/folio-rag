@@ -123,3 +123,18 @@ h2{margin:0;font-size:18px;font-weight:600}
 @media(max-height:660px){#workspace{padding:0 0 20px;justify-content:safe center}.art{width:130px}#welcome p{margin-bottom:16px}}
 @media(max-height:480px){.art,#welcome p,.local{display:none}h1{margin:8px 0 18px;font-size:24px}}
 @media(max-width:380px){#mode i:first-child{display:none}header{padding:0 6px}.card b{max-width:145px}}
+
+#firstRun{text-align:center;margin:12px 10px 0;font-size:12px;color:var(--muted)}
+.live #firstRun{display:none}
+#below{margin-top:9px}
+.fact{border-left:3px solid var(--accent);padding:3px 12px;margin:8px 0 16px;white-space:normal}
+.fact strong{letter-spacing:-.3px;font-size:17px}
+.fact p{font-size:14px;color:var(--muted);margin:4px 0}
+.fact>div{font-size:14px;margin:8px 0;line-height:1.55}
+.fact .cite{margin-left:5px}
+.answer details{font-size:13px;margin:9px 0;color:var(--muted)}
+.answer summary{cursor:pointer}
+.answer details p{margin:8px 0;line-height:1.55}
+#suggestions button{font-size:12px}
+#workspace{justify-content:safe center}
+@media(max-width:520px){#welcome p{padding:0 16px}}
