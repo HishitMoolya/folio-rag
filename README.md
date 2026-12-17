@@ -1,6 +1,6 @@
 # Folio · Local document chat
 
-Ask questions about up to six files in a browser. Click any citation to open a searchable text preview with the matching lines highlighted. Files and chats live in memory until you reload the page. No API key or application server is required.
+[Open Folio](https://folio-rag-six.vercel.app/). Ask questions about up to six files in a browser. Click any citation to open a searchable text preview with the matching lines highlighted. Raw files and chats stay in memory until you reload the page. Semantic vectors are stored in this browser for reuse. No API key or application server is required.
 
 ## Run locally
 
@@ -13,7 +13,7 @@ python -m http.server 8080 --bind 127.0.0.1
 Open [localhost:8080](http://localhost:8080). On Windows you can use `py` instead of `python`. Serve the files over HTTP so the browser can start the AI worker.
 
 1. Select **Try a sample**, use **+**, or drop files onto the chat. Click a file to preview its extracted lines.
-2. Select **Quick answers → Local AI** for generated answers. The first AI query downloads a quantized model of several hundred MB and uses WebGPU when available, with a slower CPU path for browsers without a GPU adapter. Quick answers is the default and displays verbatim passages without that download.
+2. **Local AI** is selected by default. First use downloads MiniLM for embeddings and, when a generated answer is needed, a quantized model of several hundred MB. Select **Sources only** for semantic passage search without generation. WebGPU is preferred for generation. CPU inference can take longer.
 3. Press the arrow with the question blank to start reading, or ask a question immediately. The arrow stays disabled until at least one file has readable text. Try “What is the approved budget?” with the sample.
 4. Click a citation to inspect the source. Add more documents with a follow-up question, or start a new chat to change the source set.
 
@@ -21,12 +21,28 @@ Open [localhost:8080](http://localhost:8080). On Windows you can use `py` instea
 
 In [Pages settings](https://github.com/hishitm/folio-rag/settings/pages), choose **Deploy from a branch**, select **main** and **/ (root)** and click **Save**. Wait for the Pages build to finish. GitHub will display the deployed address. No build step, secrets or environment variables are needed. See the [GitHub Pages guide](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
 
-## How retrieval works
+## How answers are built
 
-- `reader.js` reads local bytes. It groups PDF text runs by vertical position, reads Office XML from a bounded ZIP reader and extracts text from legacy Office streams. Blank lines are omitted. Whitespace is normalized and long lines split at 700 characters.
-- `rag.js` indexes each extracted line with its source position. BM25-style lexical ranking, simple English stemming, query expansion, date and amount boosts, and limited previous-question context select up to eight passages. Short labels can include the next line in the same section. Summary queries sample lines across the text.
-- `model.js` runs [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) through [Transformers.js](https://huggingface.co/docs/transformers.js/en/guides/dtypes) in a dedicated browser worker. Only the selected passages and questions are used as prompt context. Model output must include in-range citation IDs or quote a unique matching span that the app can cite directly. The app also checks numeric literals against cited text. Failed checks display source excerpts.
-- `app.js` handles chat, attachment previews, history and citation navigation. `index.html`, `style.css` and `mark.svg` define the UI.
+1. `reader.js` extracts text locally. Blank lines are omitted, whitespace normalized and long lines split at 700 characters. A citation opens the relevant extracted lines and, where available, the page, slide or spreadsheet row.
+2. `vectors.js` groups all lines into passages of up to five lines and 390 characters within a source section. `model.js` embeds batches locally with [MiniLM](https://huggingface.co/Xenova/all-MiniLM-L6-v2), yielding 384-dimensional normalized vectors. A document centroid, opening passage, category exemplars and structural signals estimate the type. Diversity selection provides representative passages for overviews.
+3. The browser's IndexedDB stores a vector collection under a content hash. It contains embeddings, source offsets, a centroid and a type label. Reattaching the same extracted content avoids re-embedding. Exact cosine similarity search runs in memory over the active documents. `rag.js` adds a small lexical boost for precise matches. If storage fails, embeddings remain in memory for the session. If embedding fails, the UI reports the fallback to text retrieval.
+4. `reason.js` checks all extracted lines for recognizable issues. Ask **Check for errors** for invalid calendar dates, reversed periods, conflicting fields, missing values and mismatched simple totals. Findings link to the values used. Timeline queries merge overlapping periods and exclude gaps. Averages, sums and pairwise differences are calculated for simple, consistently labelled data. Inspect the listed inputs to verify scope.
+5. For other questions, [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) uses the estimated document type, previous question and up to nine selected passages to produce an answer through [Transformers.js](https://huggingface.co/docs/transformers.js/en/guides/dtypes). Citations must have valid source IDs or an unambiguous matching quote. Numeric literals are checked against cited passages. Unverifiable output is retried or flagged. Open **View supporting passages** to audit the selection.
+
+## Try the checks
+
+Save these lines as a text file, attach it and ask “Check for errors” or “What is the sum of the expenses?”
+
+```text
+Project brief
+Travel: $120
+Equipment: $80
+Total: $250
+Deadline: 2026-02-30
+Deadline: 2026-04-05
+```
+
+The two items add to $200. The stated total differs by $50, February 30 is invalid and two deadlines need reconciliation. A discrepancy is a prompt to verify the source. There could be unlisted charges or revised dates.
 
 ## Formats and limits
 
@@ -43,9 +59,9 @@ Limits per file are 25 MB, 40,000 extracted lines, 3 million characters and 600 
 
 ## Privacy and accuracy
 
-There is no upload endpoint, analytics or chat database. The app fetches PDF.js and Transformers.js from jsDelivr, CFB from esm.sh, and model assets from Hugging Face and its delivery hosts as needed. The browser may cache dependencies. This is local processing with external dependencies. For a fully isolated environment, vendor and audit all dependencies before use. The project does not intentionally send document text, filenames or questions to these hosts. Never commit personal documents to a public repository.
+Use **Help & privacy → Clear saved vectors** to erase the local index. Deleting a chat or reloading clears conversation state but leaves cached vectors available. Embeddings can leak information about their sources. Avoid shared browsers for sensitive files. There is no upload endpoint, analytics or remote chat database. The app fetches PDF.js and Transformers.js from jsDelivr, CFB from esm.sh, and model assets from Hugging Face and its delivery hosts as needed. The browser may cache dependencies. This is local processing with external dependencies. For a fully isolated environment, vendor and audit all dependencies before use. The project does not intentionally send document text, filenames or questions to these hosts. Never commit personal documents to a public repository.
 
-Retrieval is lexical and works best with English queries close to the original terms. Summaries are selective. Even a valid source number cannot guarantee that a generated claim is supported. Verify important statements using the highlighted text. Treat untrusted documents as potential prompt injection sources.
+Retrieval and generation work best with English. The full text is indexed, but the small local model sees selected passages. Summaries can miss details, and the type classifier can be wrong. Automatic checks cover common structured patterns, not arbitrary reasoning, grammar or external fact verification. Dates assume inclusive calendar months. Year-only spans use the difference between the years. Ambiguous layouts, separate tables and complex accounts require manual review. Even a valid source number cannot guarantee that a generated claim is supported. Verify important statements using the highlighted text. Treat untrusted documents as potential prompt injection sources.
 
 ## Test
 
@@ -58,4 +74,4 @@ npx playwright install chromium --only-shell
 node tests/browser.cjs
 ```
 
-The suite covers both session starts, mobile width, session switching, citation navigation and synthetic Office and PDF fixtures. It needs internet for PDF.js. To check generation manually, switch to Local AI on a WebGPU device, ask the sample budget question and verify the citation opens the line containing ₹480,000. The browser suite skips model downloads by default. Run `node tests/inference.cjs` with the local server active to download the model and test a real generated answer using CPU inference.
+The suite covers both session starts, mobile width, session switching, citation navigation and synthetic Office and PDF fixtures. It needs internet for PDF.js. To check generation manually, switch to Local AI in Chrome, ask the sample budget question and verify the citation opens the line containing ₹480,000. The browser suite downloads the embedding model. Run `node tests/inference.cjs` with the local server active to download the model and test a real generated answer using CPU inference.
