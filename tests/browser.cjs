@@ -6,7 +6,8 @@ const assert=require('node:assert/strict');
   try {
     const page=await browser.newPage();
     const errors=[];
-    page.on('pageerror',e=>errors.push(e.message));
+    page.on('pageerror',e=>{console.error(e.message);errors.push(e.message)});
+    page.on('requestfailed',r=>console.error('Request failed',r.url(),r.failure().errorText));
     page.setDefaultTimeout(12000);
     await page.goto('http://127.0.0.1:8080/');
     const send=page.locator('#send'),q=page.locator('#question');
@@ -49,6 +50,12 @@ const assert=require('node:assert/strict');
       await page.click('#close');
       console.log(name+' passed');
     }
+    // Check both optional runtime modules without downloading the model weights.
+    await page.evaluate(async()=>{
+      const t=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2');
+      const m=await import('https://esm.sh/cfb@1.2.2?bundle');
+      if(!t.pipeline || !(m.default||m).read) throw Error('External runtime missing');
+    });
     assert.deepEqual(errors,[]);
     console.log('Browser checks passed');
   }finally{await browser.close()}
