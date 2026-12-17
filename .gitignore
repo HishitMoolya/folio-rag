@@ -1,0 +1,7 @@
+node_modules/
+fixtures/
+.env*
+.DS_Store
+*.log
+playwright-report/
+test-results/

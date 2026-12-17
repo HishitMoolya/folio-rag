@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Folio · Document chat</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="icon" href="./mark.svg">
+  <script defer src="./reader.js"></script>
+  <script defer src="./rag.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div id="veil"></div>
+  <aside id="sidebar">
+    <div class="brand"><img src="./mark.svg" alt="" width="31" height="31">Folio
+      <button class="icon" id="closeNav" data-icon="panel" aria-label="Close sidebar"></button>
+    </div>
+    <button id="fresh" class="nav"><i data-icon="write"></i>New chat</button>
+    <button id="search" class="nav"><i data-icon="search"></i>Search chats</button>
+    <input type="search" id="filter" aria-label="Filter chats" placeholder="Find a chat…" hidden>
+    <h3>Recent chats</h3>
+    <div id="history"></div>
+    <footer>
+      <button class="nav" id="theme"><i data-icon="moon"></i><span>Dark mode</span></button>
+      <button class="nav" id="help"><i data-icon="help"></i>Help & privacy</button>
+      <div class="local"><i data-icon="shield"></i><div><b>On this device</b><small>Chats clear when you reload</small></div></div>
+    </footer>
+  </aside>
+  <main>
+    <header>
+      <button id="showNav" class="icon" data-icon="panel" aria-label="Open sidebar"></button>
+      <strong>Document chat</strong>
+      <button id="mode"><i data-icon="spark"></i><span>Quick answers</span><i data-icon="down"></i></button>
+    </header>
+    <div id="workspace">
+      <section id="welcome">
+        <svg viewBox="0 0 246 140" width="220" aria-hidden="true" class="art">
+          <defs>
+            <filter id="shadow" x="-50%" y="-40%" width="200%" height="210%">
+              <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#302354" flood-opacity=".12"/>
+            </filter>
+            <g id="sheet"><path d="M10 0H55L73 18V84Q73 94 63 94H10Q0 94 0 84V10Q0 0 10 0" fill="white" stroke="#dedee9"/><path d="M55 0V12Q55 18 61 18H73" fill="#f0f0f8" stroke="#dcdce9"/></g>
+          </defs>
+          <g transform="translate(37 32) rotate(-16 36 47)" filter="url(#shadow)">
+            <use href="#sheet"/><rect x="11" y="14" width="36" height="16" rx="4" fill="#ffebe8"/>
+            <text x="29" y="25.5" fill="#df5548" text-anchor="middle">PDF</text>
+            <path d="M14 42H57M14 50H53M14 58H42" stroke="#d7d8e1" stroke-width="3.5" stroke-linecap="round"/>
+            <rect x="12" y="69" width="38" height="10" rx="2" fill="#ffdbd5"/>
+          </g>
+          <g transform="translate(135 32) rotate(16 36 47)" filter="url(#shadow)">
+            <use href="#sheet"/><rect x="13" y="14" width="35" height="16" rx="4" fill="#fff0de"/>
+            <text x="30" y="25.5" fill="#cd701c" text-anchor="middle">PPT</text>
+            <rect x="14" y="40" width="44" height="32" rx="4" fill="#fff3e6"/>
+            <path d="M23 66V58M35 66V46M47 66V52" stroke="#ffb768" stroke-width="7"/>
+          </g>
+          <g transform="translate(86 14)" filter="url(#shadow)">
+            <use href="#sheet"/><rect x="11" y="14" width="39" height="16" rx="4" fill="#e6efff"/>
+            <text x="30.5" y="25.5" fill="#3774d7" text-anchor="middle">DOCX</text>
+            <path d="M14 42H58M14 51H49M14 60H56M14 69H40" stroke="#cfd5e4" stroke-width="3.8" stroke-linecap="round"/>
+          </g>
+          <g fill="#7962e9">
+            <path d="M158 66Q161 84 178 87Q161 90 158 108Q155 90 138 87Q155 84 158 66" stroke="#fff" stroke-width="3"/>
+            <path d="M177 59Q178 67 185 68Q178 69 177 77Q176 69 169 68Q176 67 177 59M56 9Q57 20 67 21Q57 22 56 33Q55 22 45 21Q55 20 56 9"/>
+            <circle cx="205" cy="30" r="3" opacity=".5"/><circle cx="23" cy="83" r="2.5" opacity=".6"/>
+          </g>
+        </svg>
+        <h1>Ask your documents</h1>
+        <p>Get answers with citations you can check.</p>
+      </section>
+      <div id="thread" role="log" aria-live="polite" aria-label="Conversation" hidden><div id="messages"></div></div>
+      <div id="bottom">
+        <div id="suggestions"></div>
+        <div id="notice" role="status"></div>
+        <form id="composer">
+          <div id="attachments"></div>
+          <div class="entry">
+            <input type="file" id="files" multiple hidden>
+            <button type="button" class="circle" id="add" data-icon="plus" aria-label="Add documents" title="Add documents"></button>
+            <textarea id="question" rows="1" maxlength="2000" placeholder="Ask anything about your files…" aria-label="Question"></textarea>
+            <button type="submit" class="circle" id="send" data-icon="up" aria-label="Start chat" disabled></button>
+          </div>
+        </form>
+        <div id="below"><span>PDF, Word, PowerPoint, Excel & more</span><button id="sample"><i data-icon="file"></i>Try a sample</button></div>
+      </div>
+    </div>
+    <div id="drop" hidden>Drop documents here</div>
+  </main>
+  <dialog id="dialog" aria-labelledby="title">
+    <div class="dialoghead"><h2 id="title"></h2><button id="close" class="icon" data-icon="x" aria-label="Close"></button></div>
+    <div id="content"></div>
+  </dialog>
+  <noscript>Enable JavaScript to read documents locally.</noscript>
+</body>
+</html>

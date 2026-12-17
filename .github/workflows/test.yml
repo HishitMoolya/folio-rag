@@ -1,0 +1,28 @@
+name: Test Folio
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check syntax and retrieval
+        run: |
+          for file in *.js tests/*.cjs; do node --check "$file"; done
+          node tests/core.cjs
+      - name: Prepare browser and sample documents
+        run: |
+          python3 tests/fixtures.py
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install chromium --only-shell
+      - name: Exercise chat and document readers
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          node tests/browser.cjs
