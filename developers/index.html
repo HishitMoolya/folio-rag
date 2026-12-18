@@ -62,6 +62,12 @@ node test.cjs</pre><button data-copy="clone">Copy</button></div>
     <p>The rule solver returned 77 supported answers and abstained on 100 cases. All 77 matched the labels. Check the inputs and operation before relying on a result.</p>
     <a href="https://huggingface.co/hishitm/folio-reasoner-v1#training-and-evaluation">Read the evaluation and limitations ↗</a>
   </section>
+  <section id="rag">
+    <h2>How document chat works</h2>
+    <p>Folio uses LangChain.js to combine keywords with semantic search, rank passages and check generated claims against the original lines. The reasoning package above handles supported calculations and rules independently.</p>
+    <p>Explore the implementation in <a href="https://github.com/hishitm/folio-rag/blob/main/chain.mjs">chain.mjs</a> and <a href="https://github.com/hishitm/folio-rag/blob/main/evidence.js">evidence.js</a>.</p>
+    <div class="links"><a href="https://www.freecodecamp.org/news/learn-langchain-to-link-llms-with-external-data">freeCodeCamp · LangChain.js ↗</a><a href="https://www.freecodecamp.org/news/rag-explained-simply-with-a-real-project/">freeCodeCamp · RAG guide ↗</a></div>
+  </section>
   <footer><a href="../">← Document chat</a><a href="https://github.com/hishitm/folio-rag">Source code ↗</a></footer>
 </main>
 </body></html>

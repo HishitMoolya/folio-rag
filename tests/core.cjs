@@ -133,9 +133,9 @@ check(!Rag.verify('The degree was earned in 2035 [1].',source).text,'invented ye
 check(!Rag.verify('Marketing is ₹480,000 [1].',evidence).text,'partial mode keeps the wrong-field safeguard');
 const extended=documentWith('EDUCATION\nB.Tech. in Computer Science\nExample University\n'+Array.from({length:70},(_,i)=>'Warehouse inventory record '+i).join('\n'));
 extended.profile={parts:Vectors.segments(extended).map(p=>({...p,doc:extended,vector:p.start?[1,0]:[0,1]}))};
-const ranked=Vectors.search([extended],[1,0],Rag.retrieve(Rag.index([extended]),'degree details'));
-check(ranked[0].text.includes('B.Tech.'),'strong keyword evidence survives conflicting vector scores');
 const Evidence=require('../evidence.js');
+const ranked=Evidence.select(Evidence.candidates([extended],['degree details'],[[1,0]],Rag.retrieve(Rag.index([extended]),'degree details')));
+check(ranked[0].text.includes('B.Tech.'),'strong keyword evidence survives conflicting vector scores');
 const mixedPool=Evidence.candidates([extended],['degree details'],[[1,0]],Rag.retrieve(Rag.index([extended]),'degree details'));
 check(mixedPool.some(x=>x.p.text.includes('B.Tech.')),'lexical evidence in hybrid pool');
 const selected=Evidence.select(mixedPool,mixedPool.map(x=>x.p.text.includes('B.Tech.')?8:-5));

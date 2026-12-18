@@ -49,6 +49,21 @@ const assert=require('node:assert/strict');
     await page.locator('.answer .cite').first().click();
     assert.match((await page.locator('.hit').allInnerTexts()).join(' '),/480,000/);
     await page.click('#close');
+    await page.evaluate(async()=>{
+      const old=await Archive.get(session.id);
+      delete old.docs[0].profile.indexVersion;
+      old.docs[0].profile.parts[0].vector=new Float32Array(2048);
+      await Archive.save(old);
+    });
+    await page.reload();await mock();
+    await page.locator('.chat').first().click();await page.waitForFunction(()=>!busy);
+    await q.fill('What is the budget?');await send.click();await page.waitForFunction(()=>!busy);
+    assert(await page.evaluate(async()=>{
+      const doc=(await Archive.get(session.id)).docs[0];
+      return doc.profile.indexVersion===Evidence.version && doc.profile.parts[0].vector.length===2 && doc.reading.complete;
+    }));
+    assert.match(await page.locator('.answer').last().innerText(),/480,000/);
+    console.log('Legacy vector migration from saved text passed');
     await page.click('#fresh');
     await page.setInputFiles('#files',{name:'Notes.txt',mimeType:'text/plain',buffer:Buffer.from('Pilot notes\nThe pilot starts in July.\nAll sales are final.')});
     await send.click();
@@ -148,6 +163,26 @@ const assert=require('node:assert/strict');
       await page.click('#close');
     }
     console.log('Document reasoning with cited numbers and multi-hop rules passed');
+    await page.click('#fresh');
+    await page.setInputFiles('#files',[
+      {name:'plan.txt',mimeType:'text/plain',buffer:Buffer.from('The supplier of Atlas is Northwind.')},
+      {name:'directory.txt',mimeType:'text/plain',buffer:Buffer.from('Northwind | headquarters | Lisbon')}
+    ]);
+    await q.fill('Where is the headquarters of the supplier of Atlas?');
+    await send.click();await page.waitForFunction(()=>!busy);
+    const linked=page.locator('.answer').last();
+    assert.match(await linked.innerText(),/^Lisbon/);
+    assert.equal(await linked.locator('.cite').count(),2);
+    for(const [i,expected] of ['Atlas','Lisbon'].entries()){
+      await linked.locator('.cite').nth(i).click();
+      assert((await page.locator('.hit').allInnerTexts()).join(' ').includes(expected));
+      await page.click('#close');
+    }
+    await page.setInputFiles('#files',[{name:'other.txt',mimeType:'text/plain',buffer:Buffer.from('Northwind headquarters: Rome')}]);
+    await q.fill("What is Atlas's supplier's headquarters?");
+    await send.click();await page.waitForFunction(()=>!busy);
+    assert.match(await page.locator('.answer').last().innerText(),/Conflicting source values/);
+    console.log('Two-document inference and conflicting third source passed');
     const href=await page.locator('.devlink').getAttribute('href');
     await page.goto(new URL(href,page.url()).href);
     await page.waitForFunction(()=>document.querySelector('#state')?.textContent==='Complete');

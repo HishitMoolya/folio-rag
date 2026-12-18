@@ -74,13 +74,63 @@ const DocumentReasoner=(()=>{
       r.matches?r.matches.map(i=>rows[i].label).join(', '):'Calculated from '+rows.length+' cited values.';
     return {title:labels[op]+' · '+amount,detail,rows:r.refs.map(i=>({text:rows[i].label+' · '+rows[i].unit+fmt(rows[i].value),refs:[rows[i].ref]}))};
   }
+  // Follow relationships stated explicitly in any document. No fixed domain
+  // vocabulary. Require one unambiguous value at every step of the path.
+  function linkQuery(question){
+    const q=question.trim().replace(/[?!.]+$/,'').replace(/[’]/g,"'");
+    const m=q.match(/^(?:what|who|where) (?:is|are) (.+)$/i);
+    if(!m||/\b(?:not|except|before|after|either|versus|or|and)\b/i.test(q))return;
+    const parts=m[1].split(/\s+of\s+/i).map(t=>t.trim().replace(/^the /i,''));
+    if(parts.length===1){
+      const chain=parts[0].split(/'s\s+/);
+      if(chain.length>=3)return {start:chain[0],path:chain.slice(1)};
+    }
+    if(parts.length<3||parts.length>7||parts.some(t=>!t||t.length>70))return;
+    return {start:parts.pop(),path:parts.reverse()};
+  }
+  function linked(model,query,docs){
+    const edges=[],refs=[];
+    const clean=s=>s.replace(/^the\s+/i,'').replace(/\.$/,'').trim();
+    for(const doc of docs){
+      for(const [i,line] of doc.lines.entries()){
+        if(line.text.length>320)continue;
+        const ref={doc,start:i,end:i,text:line.text};
+        const add=(from,relation,to)=>{
+          if(!from||!relation||!to||/^(?:unknown|pending|not |tbd|n\/a|none|\?)/i.test(to))return;
+          edges.push({from:clean(from),relation:clean(relation),to:clean(to),id:refs.length});
+          refs.push(ref);
+        };
+        const cells=line.text.split(/\s*(?:\||→|->)\s*/);
+        if(cells.length===3){add(...cells);continue}
+        const field=line.text.match(/^(.{1,140}?)(?:\s*[:=]\s*|\s+is\s+)(.{1,150})$/i);
+        if(!field)continue;
+        const key=clean(field[1]);
+        const poss=key.split(/['’]s\s+/);
+        if(poss.length===2){add(poss[0],poss[1],field[2]);continue}
+        for(const rel of query.path){
+          if(key.toLowerCase().startsWith(rel.toLowerCase()+' of '))add(key.slice(rel.length+4),rel,field[2]);
+          else if(key.toLowerCase().endsWith(' '+rel.toLowerCase()))add(key.slice(0,-rel.length-1),rel,field[2]);
+        }
+      }
+    }
+    const result=model.follow({...query,edges});
+    if(result.status==='unknown')return;
+    const conflict=result.status==='conflict';
+    const ids=[...new Set([...result.hops.map(h=>h.id),...result.refs])];
+    return {title:conflict?'Conflicting source values':result.answer,
+      detail:conflict?'The documents disagree on a step. I cannot infer a unique answer.':
+        'Followed '+result.hops.length+' relationships in the source text.',
+      rows:ids.map(i=>({text:edges[i].from+' → '+edges[i].relation+' → '+edges[i].to,refs:[refs[i]]}))};
+  }
   async function answer(question,docs){
     if(!question)return;
     const logic=/^(?:is|are) [\w-]+ (?:not )?[\w-]+[?.!]?$/i.test(question);
-    if(!logic&&!docs.some(d=>d.facts?.amounts?.length>=2))return;
+    const query=linkQuery(question);
+    if(!query&&!logic&&!docs.some(d=>d.facts?.amounts?.length>=2))return;
     const model=await load();
+    if(query)return linked(model,query,docs);
     return logic?statement(model,question,docs):numeric(model,question,docs);
   }
-  return {answer,statement,numeric};
+  return {answer,statement,numeric,linked,linkQuery};
 })();
 if(typeof module!=='undefined')module.exports=DocumentReasoner;

@@ -1,6 +1,6 @@
 # Folio · Local document chat
 
-[Open Folio](https://folio-rag-six.vercel.app/). Ask questions about up to six files in a browser. Click any citation to open a searchable text preview with the matching lines highlighted. One [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) checkpoint runs on your device. No account, API key or application server required. Extracted text, model notes, vectors and chats are saved in the current browser profile.
+[Open Folio](https://folio-rag-six.vercel.app/). Ask questions about up to six files in a browser. Click any citation to open a searchable text preview with the matching lines highlighted. LangChain.js coordinates retrieval, local generation and claim checks in the browser. No account, API key or application server required. Extracted text, model notes, vectors and chats are saved in the current browser profile.
 
 ## Reusable reasoning model
 
@@ -14,10 +14,12 @@ Run `node developers/test.cjs` to exercise the published weights, arithmetic, ru
 
 ## Run locally
 
-Use a recent desktop Chrome or Edge. From the project directory, run
+Use a recent desktop Chrome or Edge, Node.js 22 and Python 3. From the project directory, run
 
 ```sh
-python -m http.server 8080 --bind 127.0.0.1
+npm install --ignore-scripts
+npm run build
+python -m http.server 8080 --directory dist --bind 127.0.0.1
 ```
 
 Open [localhost:8080](http://localhost:8080). On Windows you can use `py` instead of `python`. Serve the files over HTTP so the browser can start the AI worker.
@@ -27,17 +29,26 @@ Open [localhost:8080](http://localhost:8080). On Windows you can use `py` instea
 3. Ask “What is the approved budget?” with the sample. Open the citation to check the amount. Try “hello” followed by “what is it about?” or ask “Check for errors”. A greeting alone does not create a session.
 4. Add files with a follow-up question. Reopen a conversation from **Recent chats** even after refreshing the page. This restores the original extracted lines, reading notes, vectors and citations without another upload. Starting a separate chat creates a separate index.
 
-## Deploy to GitHub Pages
+## Deployment and learning resources
 
-In [Pages settings](https://github.com/hishitm/folio-rag/settings/pages), choose **Deploy from a branch**, select **main** and **/ (root)** and click **Save**. Wait for the Pages build to finish. GitHub will display the deployed address. No build step, secrets or environment variables are needed. See the [GitHub Pages guide](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
+Serve the **contents of dist/**. The build uses esbuild to bundle LangChain.js from npm as `langchain.js`. Vercel uses the included `vercel.json`. To deploy on GitHub Pages, publish the built directory through Pages Actions or a dedicated deployment branch. Serving the source tree alone skips the LangChain bundle.
+
+- [freeCodeCamp’s LangChain.js walkthrough](https://www.freecodecamp.org/news/learn-langchain-to-link-llms-with-external-data) informed the use of RunnableSequence and document metadata.
+- [freeCodeCamp’s RAG guide](https://www.freecodecamp.org/news/rag-explained-simply-with-a-real-project/) covers hybrid search and reranking. Folio keeps inference and storage in the browser.
+- [LangChain.js RunnableSequence](https://reference.langchain.com/javascript/langchain-core/runnables/RunnableSequence) connects the four local stages in `chain.mjs`. No hosted tracing is enabled.
 
 ## How answers are built
 
 1. `reader.js` extracts text locally. It omits blank lines, normalizes whitespace and splits long lines at 700 characters. `vectors.js` groups text into passages of up to five extracted lines and 390 characters. `dialogue.js` sends consecutive groups of passages to the same Qwen model for type and topic analysis, with a coverage check before proceeding. Unreliable section notes are discarded. The outline links to representative passages.
-2. `model.js` runs one quantized language model in a worker. For semantic search, it asks Qwen for a topic keyword and captures the first token scores. It discounts generic responses using an empty prompt, compresses the features into 2,048 dimensions with signed hashing and normalizes them. This experimental representation lets reading, retrieval and generation share the same weights. It has not been benchmarked against dedicated embedding models.
-3. `storage.js` uses IndexedDB. Folio saves a checkpoint with the complete document index before answering, then saves the conversation after each turn. Storage failure triggers a warning and the session continues in memory. When a saved chat opens, Folio restores its vectors and rebuilds a per-line keyword index. Questions use cosine similarity, section topics and line-level term ranking. Short files can fit in the answer context in full. Longer files use selected passages. Reading or indexing failure blocks a new session and allows a retry.
+2. `model.js` embeds original passages and topic summaries using [MiniLM-L6](https://huggingface.co/Xenova/all-MiniLM-L6-v2). Normalized 384-dimensional vectors, original lines and reading notes live in IndexedDB. Older saved chats rebuild vectors from stored text before the next answer. If storage is unavailable, the active session stays in memory.
+3. `chain.mjs` combines ranked semantic matches with line-level BM25-style search. It can search alternate phrasings, split comparisons, use prior context and follow shared names or reference codes. It converts candidates into LangChain documents with file and line metadata. A local [MiniLM cross-encoder](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2) scores question-passage pairs before passage selection. Ranking failure leaves combined search available with a warning. Context is capped at nine passages and 3,400 source characters.
 4. `reason.js` checks all extracted lines for recognizable issues. Ask **Check for errors** for invalid calendar dates, reversed periods, conflicting fields, missing values and mismatched simple totals. Findings link to the values used. Timeline queries merge overlapping periods and exclude gaps. Averages, sums and pairwise differences are calculated for simple, consistently labelled data. Inspect the listed inputs to verify scope.
-5. For other questions, [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) uses the estimated document type, previous question and up to nine selected passages to produce an answer through [Transformers.js](https://huggingface.co/docs/transformers.js/en/guides/dtypes). Citations must have valid source IDs or an unambiguous matching quote. Numeric literals and overlapping terms are checked against each claim’s cited passages. These checks are heuristics and cannot establish that a passage logically implies a claim. Unverifiable output is retried or flagged. Open **View supporting passages** to audit the selection.
+5. [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) reads sections and generates cited answers. The local verifier checks citation IDs, terms, number ranges and negation. For generated paraphrases it also uses [MobileBERT MNLI](https://huggingface.co/Xenova/mobilebert-uncased-mnli) to estimate whether each claim follows from its cited evidence. If verification fails, the app can retry once or withhold unsupported text. If the verifier is unavailable, only exact sentence matches survive this step. Structured computations and extractive overviews have their own line references and bypass neural verification. These checks reduce unsupported answers but do not guarantee accuracy.
+6. Expand **View supporting passages** on a generated answer to see candidate counts, selected passages, supported sentences and clickable source lines. Models run on the device. On first use the embedding, reranking and verification downloads add roughly 73 MB to the main model download. A browser may need to download them again if it cannot cache them.
+
+## Trace an answer across documents
+
+Attach a file containing “The supplier of Atlas is Northwind.” and another containing “Northwind | headquarters | Lisbon”. Ask “Where is the headquarters of the supplier of Atlas?” The structured solver can follow those relationships and cite both files. If an additional source says “Northwind headquarters: Rome”, Folio reports conflicting values instead of picking a city. This route requires explicit relationships in supported field, sentence or three-column formats. Free-form questions use the retrieval pipeline.
 
 ## Try the checks
 
@@ -81,9 +92,10 @@ Run `node tests/core.cjs` with Node 22 for the dependency-free core checks. For 
 
 ```sh
 python tests/fixtures.py
+python -c "import shutil; shutil.copytree('fixtures', 'dist/fixtures', dirs_exist_ok=True)"
 npm install --no-save --ignore-scripts playwright@1.56.1
 npx playwright install chromium --only-shell
 node tests/browser.cjs
 ```
 
-The browser suite stubs generation to test document extraction, mobile layout, section coverage, citation highlighting, persistence, deletion and interrupted reads. PDF.js and other runtime modules require internet access. Run `node tests/inference.cjs` with the server active for a separate Chromium test that downloads Qwen and exercises the actual CPU pipeline, including semantic retrieval, cited answers, document overviews and saved chats.
+The browser suite stubs generation to test document extraction, mobile layout, section coverage, citation highlighting, persistence, deletion and interrupted reads. PDF.js and other runtime modules require internet access. Run `node tests/inference.cjs` with the server active for a separate Chromium test that downloads the models and exercises the actual CPU pipeline, including semantic retrieval, cited answers, document overviews and saved chats.

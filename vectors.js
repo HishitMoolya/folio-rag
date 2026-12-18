@@ -93,46 +93,6 @@ const Vectors=(()=>{
     doc.profile.indexVersion=Evidence.version;
     doc.profile.indexed=true;
   }
-  function search(docs,query,lexical=[],global=false,compare=false){
-    const candidates=[],selected=[];
-    const add=p=>{
-      if(p && !selected.some(x=>x.doc===p.doc && x.start===p.start && x.text===p.text))selected.push(p);
-    };
-    for(const doc of docs){
-      const profile=doc.profile;
-      // Reader summaries are retrieval hints. Always return original passages.
-      const sections=doc.reading?.complete?doc.reading.sections:[];
-      const topics=sections.map(s=>s.vector?cosine(s.vector,query):0);
-      let section=0;
-      const scored=profile.parts.map(p=>{
-        while(section+1<sections.length && sections[section].end<p.start)section++;
-        const topicBoost=.12*Math.max(0,topics[section]||0);
-        const sim=cosine(p.vector,query);
-        const n=lexical.findIndex(l=>l.doc===doc && l.start<=p.end && l.end>=p.start);
-        return {...p,sim,score:sim+topicBoost+(n<0?0:.32/(1+n*.3))};
-      }).sort((a,b)=>b.score-a.score);
-      if(global) add(sections[0]?.anchor||profile.map[0]);
-      else if(compare) add(scored[0]);
-      candidates.push(...(global?[...sections.map(s=>s.anchor),...profile.map].map(p=>({...p,score:cosine(p.vector,query)})):scored.slice(0,12)));
-    }
-    candidates.sort((a,b)=>b.score-a.score);
-    // Keep high-ranking original line matches in the context even when
-    // a topic vector favors a different part of a long document.
-    if(!global && !compare){
-      for(const line of lexical.slice(0,2)){
-        const match=line.doc.profile.parts.find(p=>p.start<=line.start && p.end>=line.start && line.text.includes(p.text.split('\n')[line.start-p.start]||p.text));
-        if(match)add(match);
-      }
-    }
-    // Include every passage for short documents even for indirect questions.
-    const whole=!global && docs.reduce((n,d)=>n+d.profile.parts.length,0)<=8;
-    for(const p of candidates){
-      if(selected.length>=9)break;
-      if(whole || global || compare || selected.length<3 || p.score>=Math.max(.08,candidates[0].score*.35))add(p);
-    }
-    if(global)selected.sort((a,b)=>docs.indexOf(a.doc)-docs.indexOf(b.doc)||a.start-b.start);
-    return selected.map((p,i)=>({...p,id:i+1}));
-  }
-  return {segments,prepare,search,cosine,outline,mean,classify};
+  return {segments,prepare,cosine,outline,mean,classify};
 })();
 if(typeof module!=='undefined')module.exports=Vectors;
