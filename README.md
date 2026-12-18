@@ -1,6 +1,29 @@
 # Folio · Local document chat
 
-[Open Folio](https://folio-rag-six.vercel.app/). Ask questions about up to six files in a browser. Click any citation to open a searchable text preview with the matching lines highlighted. LangChain.js coordinates retrieval, local generation and claim checks in the browser. No account, API key or application server required. Extracted text, model notes, vectors and chats are saved in the current browser profile.
+[![Test Folio](https://github.com/hishitm/folio-rag/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/hishitm/folio-rag/actions/workflows/test.yml)
+
+**[Open Folio](https://folio-rag-six.vercel.app/)** · [Architecture](ARCHITECTURE.md) · [Run locally](#run-locally) · [Deploy](#deployment) · [Developers](https://folio-rag-six.vercel.app/developers/)
+
+Ask questions about up to six files in one chat. Follow a citation to the exact extracted lines, compare evidence across files, or check a reported total. Folio runs in your browser without an account or API key.
+
+## Architecture
+
+Folio reads each document in sections and builds a local search index. It routes questions to a structured solver or a LangChain.js retrieval pipeline. Both keep a link back to the source.
+
+```mermaid
+flowchart TD
+  A["Files and text preview"] --> B["Extract lines and read sections"]
+  B --> C["Local index in IndexedDB"]
+  C --> D["Question and chat context"]
+  D --> E["Calculations, rules and field lookups"]
+  D --> F["Hybrid search and reranking"]
+  F --> G["Qwen answer and claim checks"]
+  E --> H["Result with source lines"]
+  G -->|Supported| H
+  G -->|Insufficient evidence| I["Withhold unsupported claims"]
+```
+
+[See the full design](ARCHITECTURE.md) for the data flow, model roles, citation checks, failure modes and release checklist. Vercel serves the static app. Document text and chat history stay in the browser.
 
 ## Reusable reasoning model
 
@@ -29,9 +52,17 @@ Open [localhost:8080](http://localhost:8080). On Windows you can use `py` instea
 3. Ask “What is the approved budget?” with the sample. Open the citation to check the amount. Try “hello” followed by “what is it about?” or ask “Check for errors”. A greeting alone does not create a session.
 4. Add files with a follow-up question. Reopen a conversation from **Recent chats** even after refreshing the page. This restores the original extracted lines, reading notes, vectors and citations without another upload. Starting a separate chat creates a separate index.
 
-## Deployment and learning resources
+## Deployment
 
-Serve the **contents of dist/**. The build uses esbuild to bundle LangChain.js from npm as `langchain.js`. Vercel uses the included `vercel.json`. To deploy on GitHub Pages, publish the built directory through Pages Actions or a dedicated deployment branch. Serving the source tree alone skips the LangChain bundle.
+Production runs at [folio-rag-six.vercel.app](https://folio-rag-six.vercel.app/). The build bundles LangChain.js into `dist/langchain.js` and copies the chat interface, worker, developer tools and reasoner weights into `dist/`.
+
+1. Import the repository into Vercel, or use the existing `folio-rag` project. Set the root to the repository root, use the Other framework preset and select Node.js 22 for the build.
+2. Keep the settings in [vercel.json](vercel.json). Vercel installs dependencies with `npm install --no-audit --no-fund --ignore-scripts`, runs `npm run build` and publishes `dist`. No environment variables or database credentials are needed.
+3. Deploy the tested revision to production. Check the [release checklist](ARCHITECTURE.md#release-checklist) on the public domain. The [test workflow](.github/workflows/test.yml) runs independently of deployment.
+
+For GitHub Pages or another static host, publish the **contents of a clean `dist/`** over HTTPS. A raw source checkout lacks the generated LangChain bundle. Keep test fixtures out of the published directory.
+
+## Learning resources
 
 - [freeCodeCamp’s LangChain.js walkthrough](https://www.freecodecamp.org/news/learn-langchain-to-link-llms-with-external-data) informed the use of RunnableSequence and document metadata.
 - [freeCodeCamp’s RAG guide](https://www.freecodecamp.org/news/rag-explained-simply-with-a-real-project/) covers hybrid search and reranking. Folio keeps inference and storage in the browser.
