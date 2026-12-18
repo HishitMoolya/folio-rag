@@ -296,12 +296,12 @@ const embed=texts=>runModel({texts});
 async function prepare(docs){
   for(const d of docs){
     if(!d.profile?.parts){
-    notice('Reading all '+d.lines.length.toLocaleString()+' lines · '+d.name);
-    try{d.profile=await Vectors.prepare(d,embed,notice)}
-    catch(e){
-      if(e.message==='Processing stopped.')throw e;
-      d.profile={type:d.ext.toUpperCase(),error:e.message};
-    }
+      notice('Reading all '+d.lines.length.toLocaleString()+' lines · '+d.name);
+      try{d.profile=await Vectors.prepare(d,embed,notice)}
+      catch(e){
+        if(e.message==='Processing stopped.')throw e;
+        d.profile={type:d.ext.toUpperCase(),error:e.message};
+      }
     }
     if(ai && !d.reading?.complete){
       try{await Dialogue.read(d,runModel,embed,notice)}

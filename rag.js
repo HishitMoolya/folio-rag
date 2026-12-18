@@ -129,9 +129,33 @@ const Rag = (() => {
     }
     const ids=[...answer.matchAll(/\[(\d+)\]/g)].map(m=>Number(m[1]));
     if(/\[0\d+\]/.test(answer) || !ids.length || ids.some(n=>!passages[n-1]) || /UNKNOWN/i.test(answer)) return null;
-    const evidence=ids.map(n=>passages[n-1].text).join(' ').replaceAll(',','');
-    const numbers=answer.replace(/\[\d+\]/g,'').replaceAll(',','').match(/\d+(?:\.\d+)?/g)||[];
-    if(numbers.some(n=>!evidence.match(/\d+(?:\.\d+)?/g)?.includes(n))) return null;
+    // Validate each claim against its own citations. A number elsewhere in
+    // the document is insufficient, especially when a total includes a subset.
+    const simplify=t=>t.replace(/(?<=\d),(?=\d)/g,'');
+    const terms=t=>words(t).filter(w=>!/\d/.test(w)&&!['only','source','total','value','amount','given','include','including','respectively'].includes(w));
+    const overlap=(a,b)=>a.some(w=>b.includes(w)||(related.get(w)||[]).some(v=>b.includes(v)));
+    const clauses=simplify(answer).replace(/\.\s*(?=\[\d+\])/g,' ').split(/(?<=[.!?])\s+|\n+/);
+    for(const clause of clauses){
+      const cited=[...clause.matchAll(/\[(\d+)\]/g)].map(m=>passages[Number(m[1])-1]);
+      const claim=clause.replace(/\[\d+\]/g,'').trim();
+      if(!/[\p{L}\d]/u.test(claim))continue;
+      if(!cited.length)return null;
+      const evidence=simplify(cited.map(p=>p.text).join('\n'));
+      const values=claim.match(/-?\d+(?:\.\d+)?/g)||[];
+      const tokens=terms(claim);
+      if(tokens.length && !overlap(tokens,terms(evidence)))return null;
+      if(/\b(?:not|never|cannot|no)\b/i.test(claim)!==/\b(?:not|never|cannot|no)\b/i.test(evidence) &&
+        !evidence.split(/[.!?\n]+/).some(line=>overlap(tokens,terms(line))&&/\b(?:not|never|cannot|no)\b/i.test(line)===/\b(?:not|never|cannot|no)\b/i.test(claim)))return null;
+      const chunks=evidence.split(/\n|[;]|(?<=[.!?])\s+|,\s+(?=(?:including|of which|with|while|whereas)\b)|\s+(?:including|of which|while|whereas)\s+/i);
+      for(const n of values){
+        const supports=chunks.filter(line=>(line.match(/-?\d+(?:\.\d+)?/g)||[]).includes(n));
+        if(!supports.length)return null;
+        const money=claim.match(/[$₹€£]\s*-?\d+(?:\.\d+)?/g)?.find(m=>m.slice(1).trim()===n);
+        if(money && !supports.some(line=>line.includes(money[0])))return null;
+        if(tokens.length && values.length===1 && supports.every(line=>terms(line).length && !overlap(tokens,terms(line))))return null;
+      }
+    }
+    if(!/\p{L}|\d/u.test(answer.replace(/\[\d+\]/g,'')))return null;
     return answer.trim();
   }
   function canSend(files,started,question,busy) {

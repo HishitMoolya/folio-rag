@@ -104,6 +104,20 @@ const Reason=(()=>{
         if(/^(?:n\/a|tbd|unknown|missing|not specified|\?+|_+|pending)$/i.test(value))flag('Missing detail',field[1]+' has no confirmed value.',ref);
       }
     }
+    // Compare ISO dates only when there is a single unambiguous pair for the same label.
+    const pairs=new Map();
+    for(const f of fields){
+      const side=f.key.match(/^(.*?)(?:\s+)?(start|starts|begin|begins|end|ends|finish|finishes)(?: date)?$/);
+      if(!side || !/^\d{4}-\d{2}-\d{2}$/.test(f.value))continue;
+      const group=pairs.get(side[1])||{start:[],end:[]};
+      group[/^s|^b/.test(side[2])?'start':'end'].push(f);
+      pairs.set(side[1],group);
+    }
+    for(const pair of pairs.values()){
+      if(pair.start.length!==1||pair.end.length!==1)continue;
+      const a=pair.start[0],b=pair.end[0];
+      if(a.value>b.value)flag('Invalid timeline','The end date '+b.value+' is earlier than the start date '+a.value+'.',a.ref,b.ref);
+    }
     return {issues,periods,amounts,fields};
   }
   function review(docs){
@@ -123,7 +137,8 @@ const Reason=(()=>{
     return issues;
   }
   function timeline(question,docs){
-    const work=/\b(exp|experience|worked|work history|work experience|employment|employers?|career|jobs?|internships?|employed|companies)\b/i.test(question);
+    if(/\b(requires?|required|requirement[s]?|minimum|eligib\w*|qualif\w*|must have|preferred)\b/i.test(question))return;
+    const work=/\b(exp|experience|work|worked|work history|work experience|employment|employers?|career|jobs?|internships?|employed|companies)\b/i.test(question);
     if(!/\b(how (many|long|much)|total|calculate|duration|combined|years?|yrs?|months?|tenure|where|when|list|which companies|work history|timeline|length)\b/i.test(question))return;
     if(!work && !/\b(duration|timeline|how long|years|months|periods|tenure)\b/i.test(question))return;
     if(!work && /\b(cost|money|amount|refund|payment|fees?|sales|revenue|price)\b/i.test(question))return;
@@ -136,7 +151,15 @@ const Reason=(()=>{
       else if(/\binternships?\b/i.test(question) && !/\b(include|including|with|experience|work)\b/i.test(question))rows=rows.filter(r=>r.intern);
       const words=new Set(plain(question).split(' '));
       const named=rows.filter(r=>plain(r.label).split(' ').some(w=>w.length>2 && words.has(w) && !/^(work|experience|total|project|internship|intern|job|the|and|for|from|with|period|time|services|company|ltd|inc|was|this|that|how|many|years|months)$/.test(w)));
-      if(named.length && /\b(at|for|in|with|on|during)\b/i.test(question))rows=named;
+      const target=plain(question).match(/\b(?:at|for|with|during|in|on)\s+(?:the\s+)?([a-z0-9]+(?:\s+[a-z0-9]+)?)/);
+      const specific=target && !/^(?:total|all|both|each|my|our|every|years?|months?|this|these|that|various|different|work|jobs?|employment|experience|companies|past|full|entire|calendar|previous|career|document|resume|cv)\b/.test(target[1]);
+      if(specific){
+        const key=target[1].split(' ')[0];
+        const matched=rows.filter(r=>plain(r.label).split(' ').includes(key));
+        if(!matched.length)continue;
+        rows=named.length && /\b(and|or)\b/i.test(question)?named:matched;
+      }else if(named.length && /\b(at|for|in|with|on|during)\b/i.test(question))rows=named;
+      else if(!work && !named.length && rows.some(r=>r.work) && rows.some(r=>!r.work))continue;
       if(!rows.length)continue;
       const n=union(rows),sum=rows.reduce((a,r)=>a+r.end-r.start,0);
       const rough=rows.some(r=>r.rough);
@@ -149,16 +172,35 @@ const Reason=(()=>{
       results.push({title:(docs.length>1?d.name+' · ':'')+(rough?'About ':'')+duration(n)+(work?' of documented experience':' across the dated periods'),
         detail:notes.join(' '),rows:rows.map(r=>({text:r.label+' · '+r.range+' ('+(r.rough?'~':'')+duration(r.end-r.start)+')',refs:[r.ref]}))});
     }
+    if(!results.length && /\bat\s+\S+/i.test(question) && docs.some(d=>d.facts.periods.length)){
+      return [{title:'No matching dated entry',detail:'I cannot verify a date range for that specific name. I left unrelated dates out.',rows:[]}];
+    }
     return results.length?results:undefined;
   }
 
   function calculate(question,docs){
     const average=/\b(average|mean)\b/i.test(question),difference=/\b(difference|how much more|how much less|gap)\b/i.test(question);
     if(!average && !difference && !/\b(total|combined|sum|add up|how much altogether)\b/i.test(question))return;
-    const items=docs.flatMap(d=>d.facts.amounts).filter(x=>!x.total);
-    const terms=plain(question).split(' ').filter(t=>t.length>2 && !/^(what|all|the|how|much|are|total|amount|sum|from|combined|difference|and|for|between|average|costs|expenses)$/.test(t));
-    const named=items.filter(x=>x.key.split(' ').some(t=>terms.includes(t)));
-    const rows=named.length>=2?named:items;
+    if(/\b(except|excluding|without|omit|remaining|left over|percent|after)\b/i.test(question))return;
+    const all=docs.flatMap(d=>d.facts.amounts);
+    if(!all.length)return;
+    const items=all.filter(x=>!x.total);
+    const tokens=plain(question).split(' ').filter(t=>t.length>2 && !/^(what|was|were|are|has|have|the|can|you|tell|show|give|please|how|much|much|does|did|add|get|find|calculate|compute|all|our|this|file|document|listed|figures|values|numbers|items|from|both|each|and|for|between|with|their|into|present|two|together|overall|total|combined|altogether|average|mean|difference|sum|price|cost|costs|payments|amounts|amount|expenses|charges|fees|spend|spent)$/.test(t));
+    const terms=[...new Set(tokens)];
+    const has=(x,t)=>x.key.split(' ').includes(t);
+    const named=items.filter(x=>terms.some(t=>has(x,t)));
+    const direct=all.filter(x=>terms.length && terms.every(t=>has(x,t)));
+    if(!difference&&!average&&direct.length===1&&named.length<=1){
+      const x=direct[0];
+      return [{title:x.label+' · '+x.unit+fmt(x.value),detail:'The document gives this value directly.',rows:[{text:'Source',refs:[x.ref]}]}];
+    }
+    if(terms.length && !terms.every(t=>named.some(x=>has(x,t)))){
+      if(!named.length && items.length>=2 && items.some(x=>x.unit) && /\btotal (?:for|of|price|cost|amount|expenses)\b/i.test(question))
+        return [{title:'No matching line items',detail:'The listed amounts do not identify that category. I cannot give a reliable total.',rows:[]}];
+      return;
+    }
+    const rows=terms.length?named:items;
+    if(rows.some(x=>/\b(?:budget|limit|income|revenue|profit|balance|allowance|available|cap|funding)\b/i.test(x.key)) && !difference && !terms.length)return;
     if(rows.length<2 || rows.length>100 || (difference && rows.length!==2))return;
     if(new Set(rows.map(x=>x.unit)).size>1 || rows[0].unit==='%' || new Set(rows.map(x=>x.key)).size<rows.length)return;
     const contiguous=rows.every((x,i)=>!i || (rows[i-1].ref.doc===x.ref.doc && x.ref.start===rows[i-1].ref.start+1));

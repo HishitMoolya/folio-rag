@@ -13,13 +13,19 @@ python -m http.server 8080 --bind 127.0.0.1
 Open [localhost:8080](http://localhost:8080). On Windows you can use `py` instead of `python`. Serve the files over HTTP so the browser can start the AI worker.
 
 1. Select **Try a sample**, use **+**, or drop files onto the chat. Click a file to preview its extracted lines.
-2. **Local AI** is selected by default. First use downloads MiniLM for embeddings and, when a generated answer is needed, a quantized model of several hundred MB. Select **Sources only** for semantic passage search without generation. WebGPU is preferred for generation. CPU inference can take longer.
-3. Press the arrow with the question blank to start reading, or ask a question immediately. The arrow stays disabled until at least one file has readable text. Try “What is the approved budget?” with the sample.
+2. **Local AI** is selected by default. First use downloads MiniLM for embeddings and two quantized language models totalling several hundred MB. The reader processes every section, so long documents can take minutes or more on CPU. Select **Sources only** for semantic passage search without generation. WebGPU is preferred for generation. CPU inference can take longer.
+3. Press the arrow with the question blank to start reading, or ask a question immediately. You can say “hello” before attaching a file. A document session only starts once an attachment has readable text. Try “What is the approved budget?” with the sample.
 4. Click a citation to inspect the source. Add more documents with a follow-up question, or start a new chat to change the source set.
 
 ## Deploy to GitHub Pages
 
 In [Pages settings](https://github.com/hishitm/folio-rag/settings/pages), choose **Deploy from a branch**, select **main** and **/ (root)** and click **Save**. Wait for the Pages build to finish. GitHub will display the deployed address. No build step, secrets or environment variables are needed. See the [GitHub Pages guide](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
+
+## Two local language models
+
+- **Reader** · [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) reads all extracted passages in sections of up to 3,100 characters. It proposes document types and writes short section notes. Each note links to a representative passage. The outline is available when starting a chat with just a file or asking what type of document it is. Section notes are in memory and are re-created after a reload. On failure the app reports incomplete analysis. Switch to **Sources only** to skip both language models.
+- **Conversation** · [SmolLM2-360M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) interprets questions and handles small talk. Common greetings, thanks and help have instant replies. For questions, the model proposes a standalone retrieval query using up to three recent document exchanges. The app keeps the original wording, rejects unsupported query expansions and ignores greetings when resolving follow-ups.
+- Both models use pretrained weights with local inference. MiniLM is a separate embedding encoder. Section notes help rank retrieval results. Only the original text is cited as evidence. A model can misunderstand an ambiguous reference, misidentify a document or miss a relevant detail. Inspect the source when accuracy matters.
 
 ## How answers are built
 
@@ -27,7 +33,7 @@ In [Pages settings](https://github.com/hishitm/folio-rag/settings/pages), choose
 2. `vectors.js` groups all lines into passages of up to five lines and 390 characters within a source section. `model.js` embeds batches locally with [MiniLM](https://huggingface.co/Xenova/all-MiniLM-L6-v2), yielding 384-dimensional normalized vectors. A document centroid, opening passage, category exemplars and structural signals estimate the type. Diversity selection provides representative passages for overviews.
 3. The browser's IndexedDB stores a vector collection under a content hash. It contains embeddings, source offsets, a centroid and a type label. Reattaching the same extracted content avoids re-embedding. Exact cosine similarity search runs in memory over the active documents. `rag.js` adds a small lexical boost for precise matches. If storage fails, embeddings remain in memory for the session. If embedding fails, the UI reports the fallback to text retrieval.
 4. `reason.js` checks all extracted lines for recognizable issues. Ask **Check for errors** for invalid calendar dates, reversed periods, conflicting fields, missing values and mismatched simple totals. Findings link to the values used. Timeline queries merge overlapping periods and exclude gaps. Averages, sums and pairwise differences are calculated for simple, consistently labelled data. Inspect the listed inputs to verify scope.
-5. For other questions, [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) uses the estimated document type, previous question and up to nine selected passages to produce an answer through [Transformers.js](https://huggingface.co/docs/transformers.js/en/guides/dtypes). Citations must have valid source IDs or an unambiguous matching quote. Numeric literals are checked against cited passages. Unverifiable output is retried or flagged. Open **View supporting passages** to audit the selection.
+5. For other questions, [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) uses the estimated document type, previous question and up to nine selected passages to produce an answer through [Transformers.js](https://huggingface.co/docs/transformers.js/en/guides/dtypes). Citations must have valid source IDs or an unambiguous matching quote. Numeric literals and overlapping terms are checked against each claim’s cited passages. These checks are heuristics and cannot establish that a passage logically implies a claim. Unverifiable output is retried or flagged. Open **View supporting passages** to audit the selection.
 
 ## Try the checks
 
@@ -74,4 +80,4 @@ npx playwright install chromium --only-shell
 node tests/browser.cjs
 ```
 
-The suite covers both session starts, mobile width, session switching, citation navigation and synthetic Office and PDF fixtures. It needs internet for PDF.js. To check generation manually, switch to Local AI in Chrome, ask the sample budget question and verify the citation opens the line containing ₹480,000. The browser suite downloads the embedding model. Run `node tests/inference.cjs` with the local server active to download the model and test a real generated answer using CPU inference.
+The suite covers both session starts, mobile width, session switching, citation navigation and synthetic Office and PDF fixtures. It needs internet for PDF.js. To check generation manually, switch to Local AI in Chrome, ask the sample budget question and verify the citation opens the line containing ₹480,000. The browser suite downloads the embedding model. The inference suite also runs both language models, checks social replies and verifies the cited sample answer. Run `node tests/inference.cjs` with the local server active to download the model and test a real generated answer using CPU inference.
