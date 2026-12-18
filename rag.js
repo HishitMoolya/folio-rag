@@ -19,6 +19,20 @@ const Rag = (() => {
   }
   const related = new Map();
   synonyms.forEach(group => words(group).forEach(w=>related.set(w,words(group))));
+  // Search expansions help find evidence. They are not proof of equivalence
+  // for the citation checker (a college name alone does not prove a degree).
+  function normalizeQuestion(q){
+    return q.normalize('NFKC').replace(/\b(what|show|my|which|give)(?=graduation|education|degree|qualification|experience|skills|budget|salary|deadline)/gi,'$1 ')
+      .replace(/\b(graduation|education|degree|qualification|experience|skill|budget|salary|deadline)(?=details\b)/gi,'$1 ').trim();
+  }
+  const academic=/\b(education|educational|qualifications?|graduation|graduated|degrees?|academic background|alma mater|university|college|bachelor|masters?|cgpa|gpa)\b/i;
+  function educationQuery(q){
+    return academic.test(q) && !/\b(angle|degrees? (?:of|celsius|fahrenheit)|temperature|ceremony|graduation (?:party|gift))\b/i.test(q);
+  }
+  function semanticQuery(q){
+    const clean=normalizeQuestion(q);
+    return educationQuery(clean)?'Education, academic qualifications, university and degree. '+clean:clean;
+  }
   function index(docs) {
     const rows=[],df=new Map();
     let total=0;
@@ -34,6 +48,7 @@ const Rag = (() => {
     return {rows,df,avg:total/rows.length||1};
   }
   function retrieve(idx,question,previous='') {
+    question=normalizeQuestion(question);
     const {rows,df,avg}=idx;
     const summary=/\b(summari[sz]e|summary|overview|key (points|takeaways|findings)|main (ideas?|points?)|tldr|gist|highlights?)\b/i.test(question);
     const clean=summary?question.replace(/\b(summari[sz]e|summary|overview|key (points|takeaways|findings)|main (ideas?|points?)|tldr|gist|highlights?|brief|short|all|each|contents?|compare|both|across|different|between|two|summaries)\b/gi,''):question;
@@ -45,6 +60,10 @@ const Rag = (() => {
     for(const t of q){
       for(const alt of related.get(t)||[]) add(alt,.63);
       add(t,1);
+    }
+    const education=educationQuery(question);
+    if(education){
+      for(const t of words('education graduation degree qualifications academic bachelor master university college institute diploma btech mtech bsc msc cgpa gpa'))add(t,.68);
     }
     for(const t of context) add(t,.28);
     const general=summary && !q.length;
@@ -63,6 +82,8 @@ const Rag = (() => {
           const idf=Math.log(1+(rows.length-df.get(t)+.5)/(df.get(t)+.5));
           score+=w*idf*tf*2.35/(tf+1.35*(.25+.75*r.len/avg));
         }
+        if(education && /^(?:education(?:al qualifications?)?|academic (?:background|qualifications?)|qualifications?)\s*:?$/i.test(r.line.text))score+=3;
+        if(education && /\b(?:[bm]\s*\.?\s*(?:tech|sc|eng|e|a|com|ca)|ph\.?\s*d|mba|bba)\b/i.test(r.line.text)){score+=2;match++}
         if(!match && q.length && !(follow && q.every(t=>['more','detail'].includes(t)))) continue;
         if(q.length>1 && score && words(r.line.text).join(' ').includes(phrase)) score*=1.35;
         score*=1+.15*hits;
@@ -116,6 +137,27 @@ const Rag = (() => {
       {role:'user',content:'Document types (estimated): '+profile+'\nQuoted sources:\n'+sources+'\n\nPrevious question for context: '+prev.slice(0,350)+'\nQuestion: '+q}
     ];
   }
+  // Preserve punctuation for display. Normalize only for verification.
+  // A hyphen between years is a separator, but a leading minus is significant.
+  function simplify(t){
+    return t.normalize('NFKC').replace(/(?<=\d),(?=\d)/g,'')
+      .replace(/\b((?:19|20)\d{2})\s*[-–—−]\s*(?=(?:19|20)\d{2}\b)/g,'$1 to ')
+      .replace(/−(?=\d)/g,'-');
+  }
+  function claims(text){
+    const lines=text.replace(/\.\s*(?=\[\d+\])/g,' ').split(/\n+/);
+    return lines.flatMap(line=>{
+      const parts=[];
+      for(const sentence of line.split(/(?<=[.!?])\s+/)){
+        // Do not split credentials, titles or initials in the middle of a claim.
+        const last=parts.at(-1)||'';
+        if(/\b(?:[BM]\.\s*(?:Tech|Eng|Sc|Com|A|E|C\.A)|Ph\.D|Dr|Prof|Mr|Mrs|Ms|e\.g|i\.e|[A-Z])\.$/i.test(last) && !/\[\d+\]\.$/.test(last))
+          parts[parts.length-1]+=' '+sentence;
+        else parts.push(sentence);
+      }
+      return parts;
+    }).map(c=>c.trim()).filter(Boolean);
+  }
   function validate(answer,passages) {
     // A small model sometimes quotes the answer but omits the citation.
     // Attach a source only for an exact, unique span; never guess an ID.
@@ -131,16 +173,18 @@ const Rag = (() => {
     if(/\[0\d+\]/.test(answer) || !ids.length || ids.some(n=>!passages[n-1]) || /UNKNOWN/i.test(answer)) return null;
     // Validate each claim against its own citations. A number elsewhere in
     // the document is insufficient, especially when a total includes a subset.
-    const simplify=t=>t.replace(/(?<=\d),(?=\d)/g,'');
     const terms=t=>words(t).filter(w=>!/\d/.test(w)&&!['only','source','total','value','amount','given','include','including','respectively'].includes(w));
     const overlap=(a,b)=>a.some(w=>b.includes(w)||(related.get(w)||[]).some(v=>b.includes(v)));
-    const clauses=simplify(answer).replace(/\.\s*(?=\[\d+\])/g,' ').split(/(?<=[.!?])\s+|\n+/);
+    const clauses=claims(simplify(answer));
     for(const clause of clauses){
       const cited=[...clause.matchAll(/\[(\d+)\]/g)].map(m=>passages[Number(m[1])-1]);
       const claim=clause.replace(/\[\d+\]/g,'').trim();
       if(!/[\p{L}\d]/u.test(claim))continue;
       if(!cited.length)return null;
       const evidence=simplify(cited.map(p=>p.text).join('\n'));
+      // Two years found in unrelated entries do not establish one period.
+      const ranges=t=>Array.from(t.matchAll(/\b((?:19|20)\d{2})\s+(?:to|through|until)\s+((?:19|20)\d{2})\b/gi),m=>m[1]+'-'+m[2]);
+      if(ranges(claim).some(span=>!ranges(evidence).includes(span)))return null;
       const values=claim.match(/-?\d+(?:\.\d+)?/g)||[];
       const tokens=terms(claim);
       if(tokens.length && !overlap(tokens,terms(evidence)))return null;
@@ -158,9 +202,24 @@ const Rag = (() => {
     if(!/\p{L}|\d/u.test(answer.replace(/\[\d+\]/g,'')))return null;
     return answer.trim();
   }
+  function verify(answer,passages){
+    const full=validate(answer,passages);
+    if(full)return {text:full,partial:false};
+    const pieces=claims(answer);
+    const kept=[];
+    if(pieces.length>1){
+      for(const piece of pieces){
+        // Never borrow another sentence's citation or detach a qualification.
+        if(!/\[\d+\]/.test(piece) || /^(?:but|except|unless|however|instead|actually|correction|this|these|it|they)\b/i.test(piece))continue;
+        const valid=validate(piece,passages);
+        if(valid && !kept.includes(valid))kept.push(valid);
+      }
+    }
+    return {text:kept.join(' ')||null,partial:kept.length>0};
+  }
   function canSend(files,started,question,busy) {
     return !busy && files.length>0 && files.every(f=>f.lines?.length) && (!started || !!question.trim());
   }
-  return {index,retrieve,prompt,validate,location,canSend};
+  return {index,retrieve,prompt,validate,verify,normalizeQuestion,semanticQuery,location,canSend};
 })();
 if(typeof module!=='undefined') module.exports=Rag;

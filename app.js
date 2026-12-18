@@ -326,9 +326,14 @@ function overview(docs,issues){
 function lineRefForDoc(doc){
   return {doc,start:0,end:Math.min(1,doc.lines.length-1),text:doc.lines.slice(0,2).map(l=>l.text).join(' ')};
 }
+function applyVerified(turn,raw){
+  const result=Rag.verify(raw,turn.passages);
+  turn.generated=result.text;
+  if(result.partial)turn.reason='I left out claims that did not pass the citation check.';
+}
 async function answer(turn){
   const {docs,idx}=session;
-  const rawQuestion=turn.q;
+  const rawQuestion=Rag.normalizeQuestion(turn.q);
   const past=Dialogue.history(session.turns);
   const kind=Dialogue.social(rawQuestion);
   turn.facts=[];turn.message='';
@@ -343,6 +348,8 @@ async function answer(turn){
     }
     turn.message=Dialogue.fallback(kind,true);return;
   }
+  const education=Reason.education(rawQuestion,docs);
+  if(education){turn.facts=education;return}
   const general=Brief.requested(rawQuestion);
   if(general){
     turn.summary=true;
@@ -365,7 +372,7 @@ async function answer(turn){
     try{
       const messages=Rag.prompt(rawQuestion,turn.passages,'','overview');
       const raw=await runModel({messages,label:'Summarizing the document…',limit:140});
-      turn.generated=Rag.validate(raw,turn.passages);
+      applyVerified(turn,raw);
     }catch(e){
       if(e.message==='Processing stopped.')throw e;
     }
@@ -408,7 +415,7 @@ async function answer(turn){
   turn.summary=review||general||/summar|overview|key (points|findings|takeaways)|main (idea|point)|highlights|explain (it|this document)/i.test(question);
   turn.compare=/compare|across|both|difference|versus|contrast/i.test(question);
   const lexical=Rag.retrieve(idx,question,previous);
-  const [vector]=await embed([plan.query]);
+  const [vector]=await embed([Rag.semanticQuery(plan.query)]);
   const sources=Vectors.search(docs,vector,lexical,turn.summary,turn.compare);
   turn.passages=sources;
   if(!sources.length){
@@ -419,12 +426,12 @@ async function answer(turn){
   notice('Analyzing evidence…');
   const messages=Rag.prompt(question,sources,previous,purpose);
   const raw=await runModel({messages,label:'Answering from source passages…'});
-  turn.generated=Rag.validate(raw,sources);
+  applyVerified(turn,raw);
   if(!turn.generated && !/UNKNOWN/i.test(raw)){
     notice('Checking the answer against its sources…');
     const retry=messages.slice();
     retry[retry.length-1]={role:'user',content:messages.at(-1).content+'\nAnswer with one supported sentence and the exact source ID in brackets. Do not invent facts. Use UNKNOWN if uncertain.'};
-    turn.generated=Rag.validate(await runModel({messages:retry,label:'Checking sources…'}),sources);
+    applyVerified(turn,await runModel({messages:retry,label:'Checking sources…'}));
   }
   if(!turn.generated)turn.message=review?'I couldn’t verify any further issue from the selected passages.':/UNKNOWN/i.test(raw)?'I couldn’t find enough evidence in the selected passages to answer that.':'The answer didn’t pass the citation check. Try asking about a specific section or figure.';
   if(turn.generated && review)turn.reason='Model observations are tentative. Check the cited passages before treating them as errors.';

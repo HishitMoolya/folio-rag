@@ -63,6 +63,22 @@ const assert=require('node:assert/strict');
       assert.match((await page.locator('.hit').allInnerTexts()).join(' '),/Engineering graduate/);
       await page.click('#close');
       console.log('PDF CV greeting to overview and highlighted profile passed');
+      for(const query of ['whatgraduation','graduation details','degree details']){
+        await page.fill('#question',query);
+        await page.click('#send');
+        await page.waitForFunction(()=>!busy);
+        const answer=page.locator('.answer').last();
+        const value=await answer.innerText();
+        assert.match(value,/B\.Tech\. in Computer Science/);
+        assert.match(value,/Example University.*2022-2026/);
+        assert.match(value,/CGPA 8\.2/);
+        assert.doesNotMatch(value,/2027|citation check/);
+        assert.equal(await answer.locator('.cite').count(),3);
+        await answer.locator('.cite').nth(1).click();
+        assert.match((await page.locator('.hit').allInnerTexts()).join(' '),/Example University/);
+        await page.click('#close');
+        console.log(query+' with PDF line citations passed');
+      }
       await page.click('#fresh');
       const sample={name:'Plan.txt',mimeType:'text/plain',buffer:Buffer.from('Project brief\\nTravel: $120\\nEquipment: $80\\nTotal: $250\\nDeadline: 2026-02-30\\nDeadline: 2026-04-05'.replaceAll('\\n','\n'))};
       await page.setInputFiles('#files',sample);

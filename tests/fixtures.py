@@ -44,7 +44,11 @@ cv_lines = [
     "SKILLS",
     "Java, SQL, Linux",
     "EDUCATION",
-    "Bachelor of Engineering"
+    "B.Tech. in Computer Science",
+    "Example University | 2022-2026",
+    "CGPA 8.2/10",
+    "WORK EXPERIENCE",
+    "Engineer at Maple | 2026-2027"
 ]
 cv_stream = "BT /F1 12 Tf 48 730 Td 20 TL " + " T* ".join(f"({s}) Tj" for s in cv_lines) + " ET\n"
 head = pdf.split("5 0 obj")[0]

@@ -105,4 +105,34 @@ check(summary.rows.some(row=>row.text.includes('automated reports')),'short prof
 check(summary.rows.every(row=>row.refs.length && row.refs.every(ref=>ref.doc===cv && ref.start<=ref.end && cv.lines[ref.start])),'all overview claims have source ranges');
 check(!summary.rows.some(row=>row.text.includes('example.com')),'skip contact details');
 check(Brief.build(documentWith('Community Garden Plan\nThe project provides accessible space for vegetables and herbs.')).rows.length===2,'generic document overview');
+const degreeDoc=documentWith('PROFILE\nEngineering graduate\nEDUCATION\nB.Tech. in Computer Science\nExample University | 2022-2026\nCGPA 8.2/10\nEXPERIENCE\nEngineer | 2026-2027');
+const eduIdx=Rag.index([degreeDoc]);
+for(const q of ['whatgraduation','graduation details','degree details','what is my degree?']){
+  const normalized=Rag.normalizeQuestion(q);
+  const hits=Rag.retrieve(eduIdx,q);
+  check(hits.some(p=>p.text.includes('B.Tech.')),q+' retrieves the degree');
+  check(Rag.semanticQuery(q).includes('Education'),q+' expands topic');
+  const record=Reason.education(normalized,[degreeDoc])[0];
+  check(record.rows.length===3 && record.rows.every((r,i)=>r.refs[0].start===i+3),q+' returns each field with its own line');
+  check(!record.rows.some(r=>r.text.includes('2027')),q+' excludes employment dates');
+}
+check(!Reason.education('What year did I graduate?',[degreeDoc]),'specific questions keep their scope');
+check(!Reason.education('degree details',[documentWith('Education\nExample College\n2022-2026')]),'a college alone does not prove a degree');
+check(!Reason.education('degree details',[documentWith('Qualifications\nBachelor of Science required')]),'job requirements are not attained credentials');
+check(Rag.semanticQuery('30 degrees Celsius')==='30 degrees Celsius','leave measurement questions alone');
+const source=[{id:1,text:'B.Tech. in Computer Science\nExample University | 2022-2026\nEngineer | 2026-2027'}];
+check(Rag.validate('B.Tech. in Computer Science [1].',source),'abbreviated degree');
+check(Rag.validate('Computer Science at Example University from 2022 to 2026 [1].',source),'hyphen in a year range');
+check(Rag.validate('Example University (2022-2026) [1].',[{id:1,text:'Example University 2022–2026'}]),'en dash in a year range');
+check(!Rag.validate('Example University (2022-2027) [1].',source),'cannot join dates from unrelated periods');
+check(!Rag.validate('Balance 400 [1].',[{id:1,text:'Balance -400'}]),'preserve negative values');
+const mixed=Rag.verify('B.Tech. in Computer Science [1]. Salary is $900 [99].',source);
+check(mixed.partial && mixed.text==='B.Tech. in Computer Science [1].','retain only independently supported claims');
+check(!Rag.verify('B.Tech. in Computer Science [99].',source).text,'invalid citation cannot become an answer');
+check(!Rag.verify('The degree was earned in 2035 [1].',source).text,'invented year');
+check(!Rag.verify('Marketing is ₹480,000 [1].',evidence).text,'partial mode keeps the wrong-field safeguard');
+const extended=documentWith('EDUCATION\nB.Tech. in Computer Science\nExample University\n'+Array.from({length:70},(_,i)=>'Warehouse inventory record '+i).join('\n'));
+extended.profile={parts:Vectors.segments(extended).map(p=>({...p,doc:extended,vector:p.start?[1,0]:[0,1]}))};
+const ranked=Vectors.search([extended],[1,0],Rag.retrieve(Rag.index([extended]),'degree details'));
+check(ranked[0].text.includes('B.Tech.'),'strong keyword evidence survives conflicting vector scores');
 console.log(passed+' checks passed');

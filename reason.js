@@ -12,6 +12,50 @@ const Reason=(()=>{
   const academics=/\b(university|school|bachelor|college|institute|master of|degree|graduation|gpa|cgpa|b\.?tech|b\.?sc|high school)\b/i;
   const lineRef=(doc,start,end=start)=>({doc,start,end,text:doc.lines.slice(start,end+1).map(l=>l.text).join(' ')});
   const plain=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  // Education lists often spread one entry over several lines. Keep each
+  // source line attached to its field and never infer a completed degree.
+  function education(q,docs){
+    const query=plain(q).replace(/^(?:please |tell me |give me |show me |can you |list |provide |explain )+/,'');
+    if(!/^(?:(?:what|whats|what is|what are|which|which is|details of|details about) )?(?:(?:my|the|his|her|their|your|candidate s) )?(?:graduation|education|degree|degrees|qualifications?|educational qualifications?|academic background|academic qualifications?)(?: details?| info| information| background| summary| do i have| did i complete)?$/.test(query))return null;
+    const heading=/^(?:education(?:al)?(?: background| details| qualifications?| history)?|academics?|academic (?:background|record|details|qualifications?)|qualifications?|degrees?)$/;
+    const credential=/\b(?:[bm]\s*\.?\s*(?:tech|eng|sc|com|ca|arch|ed|pharm|ba)|[BM]\.\s*[AE]|ph\.?\s*d|bachelor(?:['’]s)?|master(?:['’]s)? (?:of|in)|doctor of|diploma|degree in)\b/i;
+    const institution=/\b(university|institute|college|school|academy|polytechnic)\b/i;
+    const results=[];
+    for(const doc of docs){
+      const rows=[];
+      let inside=false,near=-10,hasDegree=false;
+      for(let i=0;i<doc.lines.length;i++){
+        const text=doc.lines[i].text, key=plain(text);
+        if(heading.test(key)){inside=true;near=i;continue}
+        if(other.test(text)||employment.test(text)||/^(?:technical skills|professional summary|personal projects|links|contact|positions of responsibility|extra curricular activities|experience and projects)$/.test(key)){
+          inside=false;near=-10;continue;
+        }
+        const degree=credential.test(text);
+        const excluded=/\b(?:requirements?|required|preferred|must have|eligible|minimum|seeking|applicants?|vacancy)\b/i.test(text);
+        if(excluded){inside=false;near=-10;continue}
+        if(!inside && degree && !/résumé/i.test(doc.profile?.type||'') &&
+          !/^(?:degree|education|qualifications?)\s*[:|–-]/i.test(text) &&
+          !institution.test(text) && !institution.test(doc.lines[i+1]?.text||'') && !institution.test(doc.lines[i-1]?.text||''))continue;
+        if(!inside && !degree && i-near>2 && !(institution.test(text) && credential.test(doc.lines[i+1]?.text||'')))continue;
+        if(inside && i-near>5 && !degree){inside=false;continue}
+        const grade=/\b(?:cgpa|gpa|grade|score|percentage)\b/i.test(text);
+        const dates=/\b(?:19|20)\d{2}\b/.test(text);
+        const school=institution.test(text);
+        const label=degree?'Qualification':school?'Institution':grade?'Result':dates && (period.test(text)||/^(?:expected|graduat\w*|class of|batch|year|\d{4})/i.test(text))?'Dates listed':null;
+        if(!label){
+          if(inside && (text.length>140 || /^[A-Z &/]{4,}:?$/.test(text)))inside=false;
+          continue;
+        }
+        if(degree){hasDegree=true;near=i}
+        if(text.length>320)continue;
+        const value=text.replace(/^(?:degree|institution|qualification|education)\s*:\s*/i,'');
+        rows.push({text:label+' — '+value,refs:[lineRef(doc,i)]});
+      }
+      if(!hasDegree || !rows.some(r=>r.text.startsWith('Qualification')))return null;
+      results.push({title:docs.length===1?'Education':doc.name+' · Education',detail:'',rows});
+    }
+    return results.length?results:null;
+  }
   const fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
   function stamp(s,now){
     const yr=s.match(/(?:19|20)\d{2}/);
@@ -218,6 +262,6 @@ const Reason=(()=>{
       detail:'I checked extracted dates, repeated fields, missing values and simple totals. Different contexts may explain a discrepancy. External facts and original formatting are unverified.',
       rows:issues.slice(0,30).map(x=>({text:x.kind+' · '+x.message,refs:x.refs}))};
   }
-  return {inspect,review,timeline,calculate,isReview,findings,union};
+  return {inspect,review,education,timeline,calculate,isReview,findings,union};
 })();
 if(typeof module!=='undefined')module.exports=Reason;

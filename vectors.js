@@ -115,6 +115,14 @@ const Vectors=(()=>{
       candidates.push(...(global?[...sections.map(s=>s.anchor),...profile.map].map(p=>({...p,score:cosine(p.vector,query)})):scored.slice(0,12)));
     }
     candidates.sort((a,b)=>b.score-a.score);
+    // Keep high-ranking original line matches in the context even when
+    // a topic vector favors a different part of a long document.
+    if(!global && !compare){
+      for(const line of lexical.slice(0,2)){
+        const match=line.doc.profile.parts.find(p=>p.start<=line.start && p.end>=line.start && line.text.includes(p.text.split('\n')[line.start-p.start]||p.text));
+        if(match)add(match);
+      }
+    }
     // Include every passage for short documents even for indirect questions.
     const whole=!global && docs.reduce((n,d)=>n+d.profile.parts.length,0)<=8;
     for(const p of candidates){
