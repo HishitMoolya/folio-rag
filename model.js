@@ -5,7 +5,7 @@ function progress(info){
   if(info.status==='progress' && info.total>1e6)
     self.postMessage({status:'Downloading Qwen · '+Math.round(info.progress)+'%'});
 }
-async function load(cpu=false){
+async function loadOnce(cpu=false){
   const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2');
   env.allowLocalModels=false;
   env.backends.onnx.wasm.numThreads=1;
@@ -14,6 +14,19 @@ async function load(cpu=false){
   self.postMessage({status:'Loading Qwen on this device…'});
   model=await pipeline('text-generation',checkpoint,{device,dtype:'q4',progress_callback:progress});
   baseline=null;
+}
+// Keep the same checkpoint and retry transient download errors in place.
+// Terminating this worker also stops the retry timer.
+async function load(cpu=false){
+  const delays=[8,25,60];
+  for(let i=0;;i++){
+    try{return await loadOnce(cpu)}
+    catch(error){
+      if(i===delays.length || !/429|50[0234]|fetch|network/i.test(error.message))throw error;
+      self.postMessage({status:'Download temporarily unavailable. Retrying in '+delays[i]+' seconds…'});
+      await new Promise(resolve=>setTimeout(resolve,delays[i]*1000));
+    }
+  }
 }
 // Estimate topic similarity from the distribution of predicted topic tokens.
 // Capture one decoding step. No second model or external embedding API.
@@ -67,13 +80,17 @@ self.onmessage=async({data})=>{
       if(!model)await load();
       await perform(data);
     }catch(error){
-      if(device!=='webgpu')throw error;
+      if(device!=='webgpu'||/429|50[0234]|fetch|network/i.test(error.message))throw error;
       await model?.dispose().catch(()=>{});
       await load(true);
       await perform(data);
     }
   }catch(e){
     console.warn('Local inference failed',e.message);
+    if(/429/.test(e.message)){
+      self.postMessage({error:'The model host is limiting downloads. Wait a few minutes, then retry. Your document stays on this device.'});
+      return;
+    }
     self.postMessage({error:'Qwen could not finish. Check the first download and available memory, then retry.'});
   }
 };

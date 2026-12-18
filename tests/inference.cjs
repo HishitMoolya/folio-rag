@@ -99,7 +99,7 @@ const assert=require('node:assert/strict');
       await page.setInputFiles('#files',{name:'Delivery.txt',mimeType:'text/plain',buffer:Buffer.from(long)});
       await page.click('#send');
       await page.waitForFunction(()=>!busy);
-      assert(await page.evaluate(()=>session?.docs[0].reading.sections.length>=2));
+      assert(await page.evaluate(()=>session?.docs[0].reading.sections.length>=2),await page.locator('#notice').textContent()||'Full text should span two or more sections');
       await page.reload();
       await page.locator('.chat').first().click();
       await page.waitForFunction(()=>!busy);

@@ -285,7 +285,7 @@ function render(){
 // One request at a time. A cancellation terminates inference without sending any data.
 function runModel(input){
   return new Promise((resolve,reject)=>{
-    worker??=new Worker('./model.js?v=single1',{type:'module'});
+    worker??=new Worker('./model.js?v=single2',{type:'module'});
     let timer;
     function reset(){clearTimeout(timer);timer=setTimeout(()=>fail('The local model timed out.'),300000)}
     function finish(){clearTimeout(timer);stop=null;controls()}
