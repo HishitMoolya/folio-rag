@@ -32,9 +32,9 @@ small{display:block;font-size:12px;color:var(--muted)}
 main{display:flex;flex:1;flex-direction:column;min-width:0;position:relative}
 header{display:flex;align-items:center;height:68px;padding:0 25px;gap:10px;flex:none}
 header strong{font-size:16px;font-weight:580;letter-spacing:-.3px}
-#mode{margin-left:auto;color:var(--muted);font-size:13px;padding:7px 10px;border:1px solid var(--line);border-radius:20px;gap:6px}
-#mode i:first-child{color:var(--accent)}
-#mode svg{width:16px;height:16px}
+#device{display:inline-flex;align-items:center;margin-left:auto;color:var(--muted);font-size:13px;padding:7px 10px;border:1px solid var(--line);border-radius:20px;gap:6px}
+#device i:first-child{color:var(--accent)}
+#device svg{width:16px;height:16px}
 #showNav,.closed aside{display:none}
 .closed #showNav{display:flex}
 #workspace{display:flex;flex:1;min-height:0;flex-direction:column;align-items:center;justify-content:center;overflow:auto;padding:0 0 clamp(55px,14vh,160px)}
@@ -93,8 +93,8 @@ dialog::backdrop,#veil{background:#18162355}
 h2{margin:0;font-size:18px;font-weight:600}
 #content p{font-size:14px;color:var(--muted)}
 .option{display:block;text-align:left;padding:14px;border:1px solid var(--line);width:100%;margin:10px 0}
-.option.active{border-color:var(--accent)}
-.option small{margin-top:4px;font-size:13px}
+
+
 #lines{max-height:50dvh;overflow:auto;margin:12px 0}
 .line{display:flex;gap:14px;align-items:baseline;padding:7px 6px;font-size:14px;overflow-wrap:anywhere}
 .line small{min-width:50px;max-width:28%;flex:none}
@@ -108,7 +108,7 @@ h2{margin:0;font-size:18px;font-weight:600}
   #showNav{display:flex}
   header{padding:0 12px;gap:6px;height:58px}
   header strong{font-size:14px}
-  #mode{font-size:12px;padding:6px 9px}
+  #device{font-size:12px;padding:6px 9px}
   #bottom,#messages{width:calc(100% - 26px)}
   #welcome p{font-size:14px;margin-bottom:24px}
   .art{width:180px}
@@ -122,7 +122,7 @@ h2{margin:0;font-size:18px;font-weight:600}
 }
 @media(max-height:660px){#workspace{padding:0 0 20px;justify-content:safe center}.art{width:130px}#welcome p{margin-bottom:16px}}
 @media(max-height:480px){.art,#welcome p,.local{display:none}h1{margin:8px 0 18px;font-size:24px}}
-@media(max-width:380px){#mode i:first-child{display:none}header{padding:0 6px}.card b{max-width:145px}}
+@media(max-width:380px){#device i:first-child{display:none}header{padding:0 6px}.card b{max-width:145px}}
 
 #firstRun{text-align:center;margin:12px 10px 0;font-size:12px;color:var(--muted)}
 .live #firstRun{display:none}
@@ -139,5 +139,5 @@ h2{margin:0;font-size:18px;font-weight:600}
 #workspace{justify-content:safe center}
 @media(max-width:520px){#welcome p{padding:0 16px}}
 
-#authorize,.option.active#cloudMode{background:var(--tint);color:var(--accent);font-weight:600}
+
 .fact p:empty{display:none}

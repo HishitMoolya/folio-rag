@@ -61,7 +61,7 @@ const Dialogue=(()=>{
     const anchor=g.parts.slice().sort((a,b)=>score(b)-score(a))[0];
     return {type,summary,anchor};
   }
-  async function read(doc,run,embed,status){
+  async function read(doc,run,status){
     if(doc.reading?.complete)return;
     const groups=blocks(doc.profile?.parts||Vectors.segments(doc));
     const reading=doc.reading??={sections:[],total:groups.length,complete:false};
@@ -69,7 +69,7 @@ const Dialogue=(()=>{
     for(let i=reading.sections.length;i<groups.length;i++){
       const g=groups[i],label='Reading '+doc.name+' · section '+(i+1)+' of '+groups.length;
       status(label);
-      const result=await run({role:'reader',label,messages:readPrompt(g,doc.profile.type),limit:64});
+      const result=await run({label,messages:readPrompt(g,doc.profile.type),limit:64});
       const {type,summary,anchor}=interpret(result,g);
       reading.sections.push({type,summary,start:g.start,end:g.end,anchor:{...anchor,doc}});
     }
@@ -77,11 +77,10 @@ const Dialogue=(()=>{
     for(const s of reading.sections)if(s.type && s.type!=='Document')votes.set(s.type,1+(votes.get(s.type)||0));
     const best=[...votes].sort((a,b)=>b[1]-a[1])[0];
     if(best && (['Document','Spreadsheet','Presentation','Report'].includes(doc.profile.type)||best[1]>groups.length/2 && groups.length>1))doc.profile.type=best[0];
-    if(doc.profile.parts && reading.sections.some(s=>s.summary)){
-      status('Indexing section topics…');
-      const vectors=await embed(reading.sections.map(s=>s.summary||s.anchor.text));
-      reading.sections.forEach((s,i)=>{s.vector=vectors[i]});
-    }
+    if(reading.sections.length!==groups.length || !groups.length ||
+      reading.sections[0].start!==0 || reading.sections.at(-1).end!==doc.lines.length-1 ||
+      reading.sections.some((s,i)=>i>0 && s.start>reading.sections[i-1].end+1))
+      throw Error('Incomplete document. Please try again.');
     reading.complete=true;
   }
   function history(turns){

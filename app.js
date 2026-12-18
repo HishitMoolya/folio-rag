@@ -35,7 +35,7 @@ const closeModal=()=>$('dialog').close();
 $('close').onclick=closeModal;
 $('dialog').onclick=e=>{if(e.target===$('dialog') && e.clientX<$('dialog').getBoundingClientRect().left)closeModal()};
 const para=t=>el('p','',t);
-let chats=[],session=null,pending=[],busy=false,ai=true,worker=null,stop=null;
+let chats=[],session=null,pending=[],busy=true,worker=null,stop=null;
 const q=$('question'),send=$('send'),fileInput=$('files');
 fileInput.accept=Reader.types.map(x=>'.'+x).join(',');
 const files=()=>[...(session?.docs||[]),...pending];
@@ -48,7 +48,7 @@ function controls(){
   send.title=stop?'Stop processing':greet?'Send message':!files().length?'Add a document first':session?'Send question':'Start chat';
   send.setAttribute('aria-label',send.title);
   icon(send,stop?'stop':'up');
-  for(const id of ['fresh','add','sample','mode']) $(id).disabled=busy;
+  for(const id of ['fresh','add','sample']) $(id).disabled=busy;
   for(const b of document.querySelectorAll('.hist button,.remove,#suggestions button')) b.disabled=busy;
 }
 q.oninput=resize;
@@ -76,79 +76,57 @@ function historyList(){
   const list=$('history');list.replaceChildren();
   const term=$('filter').value.toLowerCase().trim();
   for(const chat of chats){
-    if(term && ![chat.title,...chat.docs.map(d=>d.name),...chat.turns.map(t=>t.q)].join(' ').toLowerCase().includes(term))continue;
-    const row=el('div','hist'+(chat===session?' active':''));
+    if(term && ![chat.title,...chat.names,...chat.questions].join(' ').toLowerCase().includes(term))continue;
+    const row=el('div','hist'+(chat.id===session?.id?' active':''));
     const link=button(chat.title,()=>navigate(chat),'chat');link.title=chat.title;
-    row.append(link,button('Delete chat',()=>{
+    row.append(link,button('Delete chat',async()=>{
       if(busy || !confirm('Delete this chat and its documents?'))return;
-      chats=chats.filter(s=>s!==chat);
-      if(session===chat) navigate(null,true);else historyList();
+      busy=true;controls();
+      try{
+        if(!chat.temporary)await Archive.remove(chat.id);
+        chats=chats.filter(s=>s!==chat);
+        if(session?.id===chat.id){session=null;pending=[];q.value='';notice()}
+      }catch{notice('Could not delete the saved chat. Please try again.',true)}
+      finally{busy=false;render()}
     },'icon','trash'));list.append(row);
   }
   if(!list.children.length)list.append(para(term?'No matching chats':'No chats yet'));
   controls();
 }
-function navigate(next,force=false){
+async function navigate(next){
   if(busy)return;
-  if(next && session===next){hideNav();return}
-  if(!force && (pending.length || q.value.trim()) && !confirm('Discard the unsent question and attachments?'))return;
-  if(ai==='cloud')modeChoice(true);
-  session=next;pending=[];q.value='';notice();hideNav();render();q.focus();
+  if(next && session?.id===next.id){hideNav();return}
+  if((pending.length || q.value.trim()) && !confirm('Discard the unsent question and attachments?'))return;
+  busy=true;controls();
+  try{
+    const chat=next?(next.temporary||await Archive.get(next.id)):null;
+    if(next && !chat)throw Error('Missing session');
+    if(chat)chat.idx=Rag.index(chat.docs);
+    session=chat;pending=[];q.value='';notice();hideNav();
+  }catch{notice('Could not open the saved chat. Refresh to update the list.',true)}
+  finally{busy=false;render();q.focus()}
+}
+async function save(){
+  const {id,title,docs,turns}=session;
+  const item={id,title,names:docs.map(d=>d.name),questions:turns.map(t=>t.q)};
+  try{await Archive.save(session)}
+  catch{item.temporary=session}
+  chats=[item,...chats.filter(c=>c.id!==id)];
+  return !item.temporary;
 }
 $('fresh').onclick=()=>navigate(null);
 $('help').onclick=()=>modal('How Folio works',
   para('Attach up to six documents with + or drag them here. Click a file to preview its extracted text. Send just a file to start, or add your first question. Shift + Enter adds a new line.'),
-  para('Local AI reads the document in sections. Qwen reads and answers from original sources. SmolLM handles conversation and follow-up questions. A greeting alone does not open a document session. Ask “Check for errors” to review possible inconsistencies. Always verify important claims.'),
-  para('Free cloud is optional. It shares your question, relevant follow-up context and selected text with OpenRouter and an external provider. Avoid confidential material. Disconnect to clear the tab’s credential and revoke the key in OpenRouter to invalidate it.'),
-  para('Raw text and chats are in memory. Reloading clears them. Embeddings, locations and document types are saved in IndexedDB for reuse. They can contain sensitive information. Clear saved vectors on shared devices. Model downloads are cached separately.'),
-  para('Supported extensions (25 MB per file) — '+Reader.types.join(', ')+'. Scans need OCR first. Line numbers refer to extracted text, so page layout may differ.'),button('Clear saved vectors',async()=>{
-    if(busy){notice('Wait for the current operation to finish.');return}
-    try{await Vectors.clear();closeModal();notice('Saved vectors cleared. Active chats remain available until you reload.')}
-    catch{closeModal();notice('Browser storage is unavailable.',true)}
+  para('One Qwen model reads each extracted section, builds the search index and answers questions. Long files take longer. Check important claims by opening their citations. Ask “Check for errors” to flag possible inconsistencies.'),
+  para('This browser saves extracted text, vectors and chat history on this device. Anyone using this browser profile can open saved chats. Delete individual chats in the sidebar or clear all saved chats below. The model download is cached separately.'),
+  para('Supported extensions (25 MB per file) — '+Reader.types.join(', ')+'. Scans need OCR first. Line numbers refer to extracted text.'),
+  button('Clear all saved chats and documents',async()=>{
+    if(busy || !confirm('Permanently delete all Folio chats and documents from this browser?'))return;
+    closeModal();busy=true;controls();
+    try{await Archive.clear();notice('All saved chats and documents cleared.')}
+    catch{notice('Could not clear all data. Close other Folio tabs and retry.',true)}
+    finally{chats=await Archive.list().catch(()=>[]);session=null;pending=[];q.value='';busy=false;render()}
   },'option'));
-function modeChoice(enabled){
-  ai=enabled;
-  const remote=ai==='cloud';
-  $('mode').querySelector('span').textContent=remote?'Free cloud':ai?'Local AI':'Sources only';
-  $('firstRun').textContent=remote?'OpenRouter receives questions and relevant document text.':'Local processing. Models download on first use.';
-  document.querySelector('.local b').textContent=remote?'Cloud enabled':'On this device';
-  document.querySelector('.local small').textContent=remote?'Selected text is shared':'Local vector storage';
-  closeModal();notice();q.focus();
-}
-$('dialog').addEventListener('close',()=>Cloud.cancel());
-async function cloudConsent(){
-  const status=para('');
-  const details=para('For this chat, questions, relevant prior context and selected text from all attached files can go to OpenRouter and a free model provider. Short documents may be included in full. Providers may retain inputs. Avoid private or sensitive material.');
-  const terms=para('Folio requests only free models. Availability and quality vary. Approval creates an OpenRouter key held in memory for this tab. Disconnecting forgets it here. Revoke it in your OpenRouter settings to invalidate it.');
-  const action=button(Cloud.connected()?'Enable free cloud for this chat':'Preparing sign-in…',()=>modeChoice('cloud'),'option');
-  action.id='authorize';action.disabled=!Cloud.connected();
-  modal('Connect free cloud',details,terms,action,status,button('Keep on this device',()=>modeChoice(true),'option'));
-  if(Cloud.connected())return;
-  const fail=msg=>{status.textContent=msg;action.disabled=true};
-  try{
-    const url=await Cloud.connect(()=>{
-      if($('dialog').open && $('authorize')===action)modeChoice('cloud');
-    },fail);
-    if($('authorize')!==action||!$('dialog').open){Cloud.cancel();return}
-    action.textContent='Sign in with OpenRouter';action.disabled=false;
-    action.onclick=()=>{
-      window.open(url,'_blank','noopener,noreferrer');
-      status.textContent='Approve in the new tab and return here. If it did not open, allow pop-ups and try again.';
-    };
-  }catch{fail('Sign-in requires a modern browser on HTTPS or localhost.')}
-}
-$('mode').onclick=()=>{
-  const option=(label,detail,value)=>{
-    const b=button(label,()=>value==='cloud'?cloudConsent():modeChoice(value),'option'+(ai===value?' active':''));
-    b.append(el('small','',detail));return b;
-  };
-  const local=option('Local AI','Qwen reads each section. SmolLM interprets your questions. Downloads several hundred MB on first use.',true);
-  const remote=option('Free cloud','Use OpenRouter with local retrieval. Sign-in and permission to share selected text required.','cloud');
-  remote.id='cloudMode';
-  const choices=[option('Sources only','Search locally without generating text.',false),remote,local];
-  if(Cloud.connected())choices.push(button('Disconnect OpenRouter',()=>{Cloud.disconnect();modeChoice(true)},'option'));
-  modal('Answer mode',...choices,para('All modes index documents locally. New chats start with cloud access off.'));
-};
 function preview(doc,start=0,end=-1){
   const input=el('input');input.type='search';input.id='lookup';input.placeholder='Search extracted text…';input.setAttribute('aria-label','Search extracted text');
   const lines=el('div');lines.id='lines';
@@ -254,7 +232,7 @@ function renderTurn(turn){
     ans.append(box);
   }
   if(turn.generated){
-    ans.append(el('small','',(turn.provider||'Local AI')+' · Check the cited text'));
+    ans.append(el('small','','Folio'+' · Check the cited text'));
     for(const part of turn.generated.split(/(\[\d+\])/g)){
       const id=part.match(/^\[(\d+)\]$/)?.[1];
       ans.append(id?cite(passages[Number(id)-1]):part);
@@ -300,14 +278,14 @@ function render(){
       for(const text of prompts)$('suggestions').append(button(text,()=>{q.value=text;resize();$('composer').requestSubmit()}));
     }
   }
-  q.placeholder=session?(ai==='cloud'?'Ask OpenRouter using document text…':'Ask a follow-up…'):'Say hello or ask about your files…';
+  q.placeholder=session?'Ask a follow-up…':'Say hello or ask about your files…';
   attachments();historyList();resize();
   $('thread').scrollTop=$('thread').scrollHeight;
 }
 // One request at a time. A cancellation terminates inference without sending any data.
 function runModel(input){
   return new Promise((resolve,reject)=>{
-    worker??=new Worker('./model.js',{type:'module'});
+    worker??=new Worker('./model.js?v=single1',{type:'module'});
     let timer;
     function reset(){clearTimeout(timer);timer=setTimeout(()=>fail('The local model timed out.'),300000)}
     function finish(){clearTimeout(timer);stop=null;controls()}
@@ -326,22 +304,12 @@ function runModel(input){
 const embed=texts=>runModel({texts});
 async function prepare(docs){
   for(const d of docs){
-    if(!d.profile?.parts){
-      notice('Reading all '+d.lines.length.toLocaleString()+' lines · '+d.name);
-      try{d.profile=await Vectors.prepare(d,embed,notice)}
-      catch(e){
-        if(e.message==='Processing stopped.')throw e;
-        d.profile={type:d.ext.toUpperCase(),error:e.message};
-      }
-    }
-    if(ai===true && !d.reading?.complete){
-      try{await Dialogue.read(d,runModel,embed,notice)}
-      catch(e){
-        if(e.message==='Processing stopped.')throw e;
-        d.reading??={sections:[]};d.reading.error=e.message;
-      }
-    }
+    if(d.profile?.indexed && d.reading?.complete)continue;
+    notice('Reading all '+d.lines.length.toLocaleString()+' lines · '+d.name);
+    d.profile??={type:Vectors.classify(d),parts:Vectors.segments(d).map(p=>({...p,doc:d}))};
+    await Dialogue.read(d,runModel,notice);
     d.facts=Reason.inspect(d);
+    await Vectors.prepare(d,embed,notice);
   }
 }
 function overview(docs,issues){
@@ -350,8 +318,8 @@ function overview(docs,issues){
     rows:docs.map(d=>{
       const p=d.profile;
       const read=d.reading;
-      const progress=read?.complete?' · '+read.total+' section'+(read.total===1?'':'s')+' analyzed':read?.error?' · Reader incomplete. '+read.error:'';
-      return {text:(docs.length>1?d.name+' · '+p.type+' · ':'')+(p.parts?p.parts.length+' semantic passages · '+(p.cached?'reused saved vectors':p.saved?'indexed on this device':'in memory only'):'Vector indexing unavailable. '+p.error)+progress,
+      const progress=' · '+read.total+' section'+(read.total===1?'':'s')+' analyzed';
+      return {text:(docs.length>1?d.name+' · '+p.type+' · ':'')+p.parts.length+' passages indexed on this device'+progress,
         refs:[lineRefForDoc(d)]};
     })};
 }
@@ -367,35 +335,34 @@ async function answer(turn){
   let rawPlan='';
   if(kind){
     turn.social=true;
-    if(ai===true && kind==='chat'){
+    if(kind==='chat'){
       try{
-        const reply=await runModel({role:'conversation',messages:Dialogue.smallTalk(kind,rawQuestion,true),limit:44,label:'Replying…'});
+        const reply=await runModel({messages:Dialogue.smallTalk(kind,rawQuestion,true),limit:44,label:'Replying…'});
         turn.message=Dialogue.friendly(kind,reply,true);return;
       }catch(e){if(e.message==='Processing stopped.')throw e}
     }
     turn.message=Dialogue.fallback(kind,true);return;
   }
   const general=Brief.requested(rawQuestion);
-  if(ai===true && general){
+  if(general){
     turn.facts=docs.map(Brief.build);
     turn.summary=true;
-    if(docs.some(d=>!d.reading?.complete))turn.reason='Overview based on the extracted text. Full model analysis was incomplete.';
+    turn.outline=docs.flatMap(d=>d.reading.sections);
     return;
   }
-  if(ai===true && rawQuestion){
+  if(rawQuestion && (past.length || rawQuestion.length>90)){
     notice('Interpreting your question…');
     try{
-      rawPlan=await runModel({role:'conversation',label:'Understanding the question…',messages:Dialogue.planPrompt(rawQuestion,past),limit:54});
+      rawPlan=await runModel({label:'Understanding the question…',messages:Dialogue.planPrompt(rawQuestion,past),limit:54});
       turn.planned=true;
     }catch(e){
       if(e.message==='Processing stopped.')throw e;
-      turn.reason='The conversation model was unavailable. Used your original question.';
+      turn.reason='Used your original question for search.';
     }
   }
   const plan=Dialogue.resolve(rawQuestion,past,rawPlan);
   if(plan.chat){turn.social=true;turn.message=Dialogue.friendly('chat',plan.chat,true);return}
   const question=plan.spoken,previous=plan.context,issues=Reason.review(docs);
-  if(ai===true && docs.some(d=>!d.reading?.complete))turn.reason='Full-document analysis was incomplete. The available source text is still searchable.';
   const review=Reason.isReview(question);
   const typeOnly=/\b(what (kind|type|sort) of (file|document)|identify (the |this )?(document|file) type|what document is this)\b/i.test(question);
   if(!question || (typeOnly && !review && !/summar|explain|why| and /i.test(question))){
@@ -419,55 +386,23 @@ async function answer(turn){
   turn.summary=review||general||/summar|overview|key (points|findings|takeaways)|main (idea|point)|highlights|explain (it|this document)/i.test(question);
   turn.compare=/compare|across|both|difference|versus|contrast/i.test(question);
   const lexical=Rag.retrieve(idx,question,previous);
-  let sources=lexical;
-  if(docs.every(d=>d.profile.parts)){
-    notice('Searching the vector database…');
-    try{
-      const [vector]=await embed([plan.query]);
-      sources=Vectors.search(docs,vector,lexical,turn.summary,turn.compare);
-      if(!sources.length && lexical.length)sources=lexical;
-    }catch(e){
-      if(e.message==='Processing stopped.')throw e;
-      turn.reason='Semantic search failed. Used text matches as backup.';
-    }
-  }else turn.reason='Vector indexing failed. Used text matches as backup. Resend a question to retry indexing.';
+  const [vector]=await embed([plan.query]);
+  const sources=Vectors.search(docs,vector,lexical,turn.summary,turn.compare);
   turn.passages=sources;
-  if(!sources.length && ai && general){turn.facts=docs.map(Brief.build);return}
   if(!sources.length){
-    turn.message='I couldn’t establish that from the available evidence. Which section or details should I use?';
-    return;
-  }
-  if(!ai){
-    turn.excerpts=true;turn.message='Source passages';return;
-  }
-  if(ai==='cloud'){
-    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),65000);
-    stop=()=>ctrl.abort();controls();notice('Asking a free model through OpenRouter…');
-    try{
-      const result=await Cloud.ask(question,previous,sources,turn.summary,ctrl.signal);
-      turn.provider='OpenRouter · '+result.model;
-      turn.generated=Cloud.validate(result.raw,sources);
-      if(!turn.generated)turn.message='The cloud response lacked verifiable citations.';
-    }catch(error){
-      turn.message=error.message;
-      if(!Cloud.connected())modeChoice(true);
-    }finally{clearTimeout(timer);stop=null;controls()}
-    if(!turn.generated && general && !ctrl.signal.aborted){
-      turn.reason=turn.message+' Showing the local overview.';
-      turn.message='';turn.facts=docs.map(Brief.build);
-    }
+    turn.message='I couldn’t find enough evidence for that. Which section should I use?';
     return;
   }
   const purpose=review?'review':turn.summary?'overview':'answer';
   notice('Analyzing evidence…');
   const messages=Rag.prompt(question,sources,previous,purpose);
-  const raw=await runModel({role:'reader',messages,label:'Answering from source passages…'});
+  const raw=await runModel({messages,label:'Answering from source passages…'});
   turn.generated=Rag.validate(raw,sources);
   if(!turn.generated && !/UNKNOWN/i.test(raw)){
     notice('Checking the answer against its sources…');
     const retry=messages.slice();
     retry[retry.length-1]={role:'user',content:messages.at(-1).content+'\nAnswer with one supported sentence and the exact source ID in brackets. Do not invent facts. Use UNKNOWN if uncertain.'};
-    turn.generated=Rag.validate(await runModel({role:'reader',messages:retry,label:'Checking sources…'}),sources);
+    turn.generated=Rag.validate(await runModel({messages:retry,label:'Checking sources…'}),sources);
   }
   if(!turn.generated && turn.summary && !review && !turn.compare && Brief.requested(question)){
     turn.facts=docs.map(Brief.build);return;
@@ -484,17 +419,26 @@ $('composer').onsubmit=async e=>{
   }
   if(!Rag.canSend(files(),!!session,question,busy))return;
   busy=true;controls();
+  let changed=false;
   try{
     const docs=files();
     notice('Preparing documents…');
     await prepare(docs);
     const idx=pending.length?Rag.index(docs):session.idx;
     if(!session){
-      session={title:question.slice(0,64)||docs[0].name,docs:[],turns:[]};
-      chats.unshift(session);
+      session={id:crypto.randomUUID(),title:(!Dialogue.social(question) && question.slice(0,64))||docs[0].name,docs:[],turns:[]};
     }
     session.docs=docs;session.idx=idx;
-    const turn={q:question,docs:pending,waiting:true,message:Dialogue.social(question)?'Replying…':'Reviewing the document…'};
+    // Save a usable source-only checkpoint before generating any answer.
+    changed=true;
+    const attached=pending;
+    if(attached.length){
+      const checkpoint={q:'',docs:attached,facts:[overview(docs,Reason.review(docs))],message:'What would you like to know?'};
+      session.turns.push(checkpoint);
+      await save();
+      session.turns.pop();
+    }
+    const turn={q:question,docs:attached,waiting:true,message:Dialogue.social(question)?'Replying…':'Reviewing the document…'};
     session.turns.push(turn);pending=[];q.value='';render();notice();
     await answer(turn);
     turn.waiting=false;notice();
@@ -503,7 +447,14 @@ $('composer').onsubmit=async e=>{
     if(t?.waiting){t.waiting=false;t.message=err.message;notice()}
     else notice(err.message,true);
   }finally{
+    if(changed && !await save())notice('Storage unavailable. This chat is only available until you reload.',true);
     busy=false;render();q.focus();
   }
 };
-if(!Cloud.callback())render();
+async function start(){
+  render();
+  try{chats=(await Archive.list()).sort((a,b)=>b.updated-a.updated)}
+  catch{notice('Browser storage unavailable. Chats will last for this tab only.',true)}
+  finally{busy=false;render()}
+}
+start();

@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
+  <script>
+    if (new URLSearchParams(location.search).has('code') || new URLSearchParams(location.search).has('folioAuth')) {
+      history.replaceState(null,'',location.pathname);
+    }
+  </script>
   <title>Folio · Document chat</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="icon" href="./mark.svg">
@@ -14,7 +19,7 @@
   <script defer src="./reason.js"></script>
   <script defer src="./dialogue.js"></script>
   <script defer src="./brief.js"></script>
-  <script defer src="./cloud.js"></script>
+  <script defer src="./storage.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -38,7 +43,7 @@
     <header>
       <button id="showNav" class="icon" data-icon="panel" aria-label="Open sidebar"></button>
       <strong>Document chat</strong>
-      <button id="mode"><i data-icon="spark"></i><span>Local AI</span><i data-icon="down"></i></button>
+      <span id="device"><i data-icon="shield"></i>On device</span>
     </header>
     <div id="workspace">
       <section id="welcome">
@@ -88,7 +93,7 @@
             <button type="submit" class="circle" id="send" data-icon="up" aria-label="Start chat" disabled></button>
           </div>
         </form>
-        <div id="firstRun">Two local language models download on first use. Your files stay in this browser.</div>
+        <div id="firstRun">Folio saves document text and chats in this browser. The first use downloads one AI model.</div>
         <div id="below"><span>PDF, Word, PowerPoint, Excel & more</span><button id="sample"><i data-icon="file"></i>Try a sample</button></div>
       </div>
     </div>

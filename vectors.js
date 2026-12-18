@@ -1,22 +1,5 @@
 // Local vector store. Normalized Float32 embeddings + exact cosine search.
-// Cache keys depend on extracted content, segmentation and embedding model version.
 const Vectors=(()=>{
-  const version='minilm-l6-384-v2:segments-2';
-  const types={
-    'Résumé':'Curriculum vitae, professional experience, past employers, education, certifications, skills and work history',
-    'Contract':'Contract agreement, parties, clauses, legal obligations, term, termination and liability',
-    'Invoice':'Invoice number, payment due, bill to, item quantity, tax, subtotal, balance payable',
-    'Research paper':'Abstract, introduction, prior work, methods, experiment, results, conclusion, references',
-    'Financial report':'Quarterly annual financial report, revenue, expenses, cash flows, income statement and profits',
-    'Meeting notes':'Meeting minutes, attendees, agenda, decisions, owners, action items and deadlines',
-    'Policy':'Policy, rules, procedures, eligibility, requirements, compliance, exceptions and guidelines',
-    'Project brief':'Project plan, launch brief, objectives, dates, stakeholders, budget, risks and milestones',
-    'Manual':'User guide, setup, instructions, configuration steps, troubleshooting and installation',
-    'Job description':'Job vacancy, responsibilities, candidate qualifications, apply now, position requirements',
-    'Course material':'Lecture, syllabus, course outline, learning objectives, assignment, examination',
-    'Correspondence':'Letter or email, dear recipient, subject, regards, sincerely, sender and address',
-    'Report':'Analysis, report, executive summary, findings, data and recommendations'
-  };
   function segments(doc){
     const parts=[];
     let current;
@@ -55,8 +38,7 @@ const Vectors=(()=>{
     const length=Math.hypot(...a)||1;
     return a.map(x=>x/length);
   }
-  function classify(doc,vectors,labels){
-    const center=mean(vectors);
+  function classify(doc){
     const plain=doc.lines.map(l=>l.text).join('\n');
     const rules={
       'Résumé':[/^(?:work|professional|employment|career|internship|relevant) (?:history|experience)s?\s*:?$/im,/^(education|qualifications|skills|technical skills|projects)\s*:?$/im,/\b(resume|curriculum vitae|résumé)\b/i],
@@ -69,12 +51,11 @@ const Vectors=(()=>{
       'Financial report':[/\b(balance sheet|income statement|financial results)\b/i],
       'Policy':[/\bpolicy\b/i,/\b(eligibility|guidelines|exceptions)\b/i]
     };
-    const ranked=Object.keys(types).map((name,i)=>{
-      const boost=(rules[name]||[]).filter(re=>re.test(plain)).length*.14;
-      return {name,score:.78*cosine(center,labels[i])+.22*cosine(vectors[0],labels[i])+boost};
-    }).sort((a,b)=>b.score-a.score);
+    const ranked=Object.entries(rules).map(([name,tests])=>({
+      name,score:tests.filter(re=>re.test(plain)).length
+    })).sort((a,b)=>b.score-a.score);
     const fallback=['pptx','ppt','odp'].includes(doc.ext)?'Presentation':['csv','xlsx','ods','tsv'].includes(doc.ext)?'Spreadsheet':'Document';
-    return {type:ranked[0].score>=.31?ranked[0].name:fallback,center};
+    return ranked[0].score?ranked[0].name:fallback;
   }
   // Select representative passages from different subject areas across the full index.
   function outline(parts,center,max=7){
@@ -91,44 +72,25 @@ const Vectors=(()=>{
     }
     return chosen.sort((a,b)=>a.start-b.start);
   }
-  let dbPromise;
-  function database(){
-    return dbPromise??=new Promise((resolve,reject)=>{
-      const req=indexedDB.open('folio-local-vectors',1);
-      req.onupgradeneeded=()=>req.result.createObjectStore('documents');
-      req.onsuccess=()=>resolve(req.result);
-      req.onerror=()=>reject(req.error);
-    });
-  }
-  async function storage(method,key,value){
-    const db=await database();
-    return new Promise((resolve,reject)=>{
-      const tx=db.transaction('documents',method==='get'?'readonly':'readwrite');
-      const store=tx.objectStore('documents');
-      const req=method==='put'?store.put(value,key):method==='get'?store.get(key):store.clear();
-      tx.oncomplete=()=>resolve(req.result);
-      tx.onabort=()=>reject(tx.error);
-    });
-  }
   async function prepare(doc,embed,progress){
-    const parts=segments(doc);
-    const bytes=new TextEncoder().encode(JSON.stringify([version,doc.ext,doc.lines]));
-    const key=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('-');
-    let record=await storage('get',key).catch(()=>null);
-    const cached=record?.vectors?.length===parts.length && record.vectors.every(v=>v.length===384);
-    let saved=!!cached;
-    if(!cached){
-      const vectors=await embed(parts.map(p=>p.text));
-      const labels=await embed(Object.values(types));
-      const {type,center}=classify(doc,vectors,labels);
-      record={vectors,type,center,ranges:parts.map(p=>[p.start,p.end])};
-      try{await storage('put',key,record);saved=true}catch{saved=false}
+    const {parts}=doc.profile;
+    const sections=doc.reading.sections;
+    const inputs=[...parts.map(p=>p.text),...sections.map(s=>s.summary||s.anchor.text)];
+    const unique=[...new Set(inputs)];
+    const features=new Map();
+    for(let i=0;i<unique.length;i+=40){
+      progress('Building the search index · '+i+' of '+unique.length);
+      const batch=unique.slice(i,i+40);
+      const vs=await embed(batch);
+      batch.forEach((text,j)=>features.set(text,vs[j]));
     }
-    parts.forEach((part,i)=>{part.vector=record.vectors[i];part.doc=doc});
-    const map=outline(parts,record.center);
-    const headings=doc.lines.filter(l=>isHeading(l.text)).slice(0,20).map(l=>l.text);
-    progress((cached?'Reused ':'Indexed ')+parts.length+' passages');
-    return {type:record.type,parts,map,headings,cached,saved};
+    for(const p of parts)p.vector=features.get(p.text);
+    for(const s of sections){
+      s.vector=features.get(s.summary||s.anchor.text);
+      s.anchor.vector=features.get(s.anchor.text);
+    }
+    doc.profile.map=outline(parts,mean(parts.map(p=>p.vector)));
+    doc.profile.indexed=true;
   }
   function search(docs,query,lexical=[],global=false,compare=false){
     const candidates=[],selected=[];
@@ -146,21 +108,22 @@ const Vectors=(()=>{
         const topicBoost=.12*Math.max(0,topics[section]||0);
         const sim=cosine(p.vector,query);
         const n=lexical.findIndex(l=>l.doc===doc && l.start<=p.end && l.end>=p.start);
-        return {...p,sim,score:sim+topicBoost+(n<0?0:.075/(1+n*.3))};
+        return {...p,sim,score:sim+topicBoost+(n<0?0:.32/(1+n*.3))};
       }).sort((a,b)=>b.score-a.score);
       if(global) add(sections[0]?.anchor||profile.map[0]);
       else if(compare) add(scored[0]);
       candidates.push(...(global?[...sections.map(s=>s.anchor),...profile.map].map(p=>({...p,score:cosine(p.vector,query)})):scored.slice(0,12)));
     }
     candidates.sort((a,b)=>b.score-a.score);
-    if(!global && !compare && !lexical.length && (candidates[0]?.sim||0)<.16)return [];
+    // Include every passage for short documents even for indirect questions.
+    const whole=!global && docs.reduce((n,d)=>n+d.profile.parts.length,0)<=8;
     for(const p of candidates){
       if(selected.length>=9)break;
-      if(global || compare || p.score>=Math.max(.12,candidates[0].score*.48))add(p);
+      if(whole || global || compare || selected.length<3 || p.score>=Math.max(.08,candidates[0].score*.35))add(p);
     }
     if(global)selected.sort((a,b)=>docs.indexOf(a.doc)-docs.indexOf(b.doc)||a.start-b.start);
     return selected.map((p,i)=>({...p,id:i+1}));
   }
-  return {segments,prepare,search,cosine,outline,mean,classify,clear:()=>storage('clear')};
+  return {segments,prepare,search,cosine,outline,mean,classify};
 })();
 if(typeof module!=='undefined')module.exports=Vectors;

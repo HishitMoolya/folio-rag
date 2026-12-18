@@ -1,60 +1,79 @@
-// One local worker shares the runtime across embedding and generation tasks.
-let encoder;
-const models=new Map();
-const checkpoints={
-  reader:'onnx-community/Qwen2.5-0.5B-Instruct',
-  conversation:'HuggingFaceTB/SmolLM2-360M-Instruct'
-};
-function progress(name){
-  return info=>{
-    if(info.status==='progress' && info.total>1e6)
-      self.postMessage({status:name+' · '+Math.round(info.progress)+'%'});
-  };
+// A single checkpoint supplies both next-token features and generated text.
+const checkpoint='onnx-community/Qwen2.5-0.5B-Instruct';
+let model,device,baseline;
+function progress(info){
+  if(info.status==='progress' && info.total>1e6)
+    self.postMessage({status:'Downloading Qwen · '+Math.round(info.progress)+'%'});
 }
-async function embed(texts,pipeline){
-  if(!encoder){
-    self.postMessage({status:'Loading the local embedding model…'});
-    encoder=await pipeline('feature-extraction','Xenova/all-MiniLM-L6-v2',{
-      dtype:'q8',device:'wasm',progress_callback:progress('Loading MiniLM')
-    });
+async function load(cpu=false){
+  const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2');
+  env.allowLocalModels=false;
+  env.backends.onnx.wasm.numThreads=1;
+  const adapter=!cpu && await self.navigator.gpu?.requestAdapter().catch(()=>null);
+  device=adapter?'webgpu':'wasm';
+  self.postMessage({status:'Loading Qwen on this device…'});
+  model=await pipeline('text-generation',checkpoint,{device,dtype:'q4',progress_callback:progress});
+  baseline=null;
+}
+// Estimate topic similarity from the distribution of predicted topic tokens.
+// Capture one decoding step. No second model or external embedding API.
+async function topics(text){
+  let scores;
+  const capture=(_,logits)=>{
+    scores=Float32Array.from(logits.data);
+    return logits;
+  };
+  await model([{role:'user',content:'Give a single keyword describing the topic of this text. Reply with one word only.\nText: '+text}],
+    {max_new_tokens:1,do_sample:false,logits_processor:[capture],return_full_text:false});
+  if(!scores?.length)throw Error('Missing model scores');
+  return scores;
+}
+async function vector(text){
+  baseline??=await topics('');
+  const scores=await topics(text);
+  // Subtract the empty-prompt bias, then compress with signed feature hashing.
+  let peak=-Infinity;
+  for(const x of scores)if(x>peak)peak=x;
+  const v=new Float32Array(2048);
+  for(let i=0;i<scores.length;i++){
+    const x=scores[i];
+    if(x<peak-14)continue;
+    const weight=Math.exp((x-peak)/3)*Math.max(.05,x-baseline[i]);
+    const hash=Math.imul(i^i>>>9,0x9e3779b1);
+    v[(hash>>>20)&2047]+=hash<0?-weight:weight;
   }
-  const vectors=[];
-  for(let start=0;start<texts.length;start+=8){
-    const batch=texts.slice(start,start+8);
-    const data=await encoder(batch,{pooling:'mean',normalize:true});
-    for(let i=0;i<batch.length;i++)vectors.push(new Float32Array(data.data.slice(i*384,(i+1)*384)));
-    if(texts.length>1)self.postMessage({status:'Analyzing meaning · '+vectors.length+' of '+texts.length});
+  const norm=Math.hypot(...v);
+  if(!norm||!Number.isFinite(norm))throw Error('Invalid model scores');
+  return v.map(x=>x/norm);
+}
+async function perform(data){
+  if(data.texts){
+    const vectors=[];
+    for(const text of data.texts){
+      self.postMessage({status:'Indexing meaning · '+(vectors.length+1)+' of '+data.texts.length});
+      vectors.push(await vector(text));
+    }
+    self.postMessage({vectors},vectors.map(v=>v.buffer));
+    return;
   }
-  self.postMessage({vectors},vectors.map(v=>v.buffer));
+  self.postMessage({status:(data.label||'Thinking…')+' · '+(device==='wasm'?'CPU':'WebGPU')});
+  const result=await model(data.messages,{max_new_tokens:data.limit||200,do_sample:false,return_full_text:false,repetition_penalty:1.08});
+  const output=result[0].generated_text;
+  self.postMessage({text:typeof output==='string'?output:output.at(-1).content});
 }
 self.onmessage=async({data})=>{
   try{
-    const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2');
-    env.allowLocalModels=false;
-    env.backends.onnx.wasm.numThreads=1;
-    if(data.texts)return await embed(data.texts,pipeline);
-    const role=data.role==='conversation'?'conversation':'reader';
-    const name=role==='reader'?'Document reader':'Conversation model';
-    if(!models.has(role)){
-      const adapter=await self.navigator.gpu?.requestAdapter().catch(()=>null);
-      let device=adapter?'webgpu':'wasm';
-      const load=()=>pipeline('text-generation',checkpoints[role],{
-        device,dtype:'q4',progress_callback:progress(name)
-      });
-      let model;
-      try{model=await load()}catch(e){
-        if(device!=='webgpu')throw e;
-        device='wasm';model=await load();
-      }
-      models.set(role,{model,device});
+    try{
+      if(!model)await load();
+      await perform(data);
+    }catch(error){
+      if(device!=='webgpu')throw error;
+      await model?.dispose().catch(()=>{});
+      await load(true);
+      await perform(data);
     }
-    const {model,device}=models.get(role);
-    self.postMessage({status:(data.label||name)+' · '+(device==='wasm'?'CPU':'WebGPU')});
-    const result=await model(data.messages,{max_new_tokens:data.limit||200,do_sample:false,return_full_text:false,repetition_penalty:1.08});
-    const output=result[0].generated_text;
-    self.postMessage({text:typeof output==='string'?output:output.at(-1).content});
   }catch(e){
     console.warn('Local inference failed',e.message);
-    self.postMessage({error:'Could not run the local '+(data.texts?'embedding':data.role==='conversation'?'conversation':'document')+' model. Check available memory and the model download.'});
+    self.postMessage({error:'Qwen could not finish. Check the first download and available memory, then retry.'});
   }
 };
