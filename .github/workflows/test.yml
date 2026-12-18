@@ -29,6 +29,12 @@ jobs:
   inference:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [basic, restore]
+    env:
+      SUITE: ${{ matrix.suite }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6

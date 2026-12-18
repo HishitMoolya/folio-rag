@@ -223,7 +223,7 @@ function renderTurn(turn){
     }
     ans.append(section);
   }
-  if(turn.outline?.length){
+  if(turn.outline?.length && !turn.generated){
     const box=el('details');
     box.append(el('summary','','Reader’s outline · '+turn.outline.length+' sections'));
     for(const s of turn.outline){
@@ -345,9 +345,31 @@ async function answer(turn){
   }
   const general=Brief.requested(rawQuestion);
   if(general){
-    turn.facts=docs.map(Brief.build);
     turn.summary=true;
     turn.outline=docs.flatMap(d=>d.reading.sections);
+    // For broad questions, cover the beginning, middle and end rather than
+    // selecting solely by similarity to a generic word such as “overview”.
+    const briefs=docs.map(Brief.build);
+    if(docs.length>1 || briefs.some(b=>/’s CV$|Candidate overview/.test(b.title))){
+      turn.facts=briefs;
+      return;
+    }
+    const doc=docs[0],parts=doc.profile.parts;
+    const sample=parts.length<=8?parts:Array.from({length:8},(_,i)=>{
+      const start=Math.floor(parts.length*i/8),end=Math.floor(parts.length*(i+1)/8);
+      if(i===0)return parts[0];
+      if(i===7)return parts.at(-1);
+      return doc.reading.sections.find(s=>s.anchor.start>=parts[start].start && s.anchor.end<=parts[end-1].end)?.anchor||parts[start];
+    });
+    turn.passages=sample.map((p,i)=>({...p,id:i+1}));
+    try{
+      const messages=Rag.prompt(rawQuestion,turn.passages,'','overview');
+      const raw=await runModel({messages,label:'Summarizing the document…',limit:140});
+      turn.generated=Rag.validate(raw,turn.passages);
+    }catch(e){
+      if(e.message==='Processing stopped.')throw e;
+    }
+    if(!turn.generated){turn.facts=briefs;turn.passages=[]}
     return;
   }
   if(rawQuestion && (past.length || rawQuestion.length>90)){
@@ -404,10 +426,7 @@ async function answer(turn){
     retry[retry.length-1]={role:'user',content:messages.at(-1).content+'\nAnswer with one supported sentence and the exact source ID in brackets. Do not invent facts. Use UNKNOWN if uncertain.'};
     turn.generated=Rag.validate(await runModel({messages:retry,label:'Checking sources…'}),sources);
   }
-  if(!turn.generated && turn.summary && !review && !turn.compare && Brief.requested(question)){
-    turn.facts=docs.map(Brief.build);return;
-  }
-  if(!turn.generated)turn.message=review?'I couldn’t verify any further issue from the selected passages.':'I couldn’t verify an answer against the cited text. Open the supporting passages to inspect the evidence.';
+  if(!turn.generated)turn.message=review?'I couldn’t verify any further issue from the selected passages.':/UNKNOWN/i.test(raw)?'I couldn’t find enough evidence in the selected passages to answer that.':'The answer didn’t pass the citation check. Try asking about a specific section or figure.';
   if(turn.generated && review)turn.reason='Model observations are tentative. Check the cited passages before treating them as errors.';
 }
 $('composer').onsubmit=async e=>{
