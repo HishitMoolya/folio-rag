@@ -141,3 +141,5 @@ h2{margin:0;font-size:18px;font-weight:600}
 
 
 .fact p:empty{display:none}
+
+.devlink{display:flex;align-items:center;color:inherit;text-decoration:none;border-radius:9px}.devlink:hover{background:var(--hover)}

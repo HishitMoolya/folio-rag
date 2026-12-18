@@ -1,0 +1,22 @@
+{
+  "svamp": {
+    "n": 205,
+    "correctOperator": 164,
+    "alwaysMostFrequent": 108,
+    "accepted": 191,
+    "correctAmongAccepted": 158
+  },
+  "gsm": {
+    "n": 74,
+    "correctOperator": 31,
+    "alwaysMostFrequent": 23,
+    "accepted": 52,
+    "correctAmongAccepted": 23
+  },
+  "rule": {
+    "n": 177,
+    "correctClassifier": 153,
+    "answered": 77,
+    "correctAmongAnswered": 77
+  }
+}

@@ -5,3 +5,7 @@ fixtures/
 *.log
 playwright-report/
 test-results/
+
+**/__pycache__/
+**/examples.local.json
+**/*.retrained.json

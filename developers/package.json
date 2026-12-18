@@ -1,0 +1,24 @@
+{
+  "name": "folio-reasoner",
+  "version": "1.0.0",
+  "description": "Local arithmetic and rule inference with evidence identifiers",
+  "main": "index.cjs",
+  "type": "commonjs",
+  "license": "MIT",
+  "scripts": {
+    "test": "node test.cjs",
+    "train": "node train.cjs"
+  },
+  "files": [
+    "index.cjs",
+    "core.js",
+    "model.json",
+    "folio_reasoner.py",
+    "cli.cjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}

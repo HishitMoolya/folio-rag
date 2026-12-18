@@ -117,6 +117,7 @@ async function save(){
 $('fresh').onclick=()=>navigate(null);
 $('help').onclick=()=>modal('How Folio works',
   para('Attach up to six documents with + or drag them here. Click a file to preview its extracted text. Send just a file to start, or add your first question. Shift + Enter adds a new line.'),
+  para('Folio Reasoner handles supported calculations and logic locally. Open Developers for the reusable model and examples.'),
   para('One Qwen model reads each extracted section, builds the search index and answers questions. Long files take longer. Check important claims by opening their citations. Ask “Check for errors” to flag possible inconsistencies.'),
   para('This browser saves extracted text, vectors and chat history on this device. Anyone using this browser profile can open saved chats. Delete individual chats in the sidebar or clear all saved chats below. The model download is cached separately.'),
   para('Supported extensions (25 MB per file) — '+Reader.types.join(', ')+'. Scans need OCR first. Line numbers refer to extracted text.'),
@@ -378,6 +379,15 @@ async function answer(turn){
     }
     if(!turn.generated){turn.facts=briefs;turn.passages=[]}
     return;
+  }
+  if(rawQuestion&&!Reason.isReview(rawQuestion)){
+    try{
+      const result=await DocumentReasoner.answer(rawQuestion,docs);
+      if(result){
+        turn.facts=[result];turn.reason='Folio Reasoner v1 · Check the original lines below each result.';
+        return;
+      }
+    }catch{turn.reason='The structured solver is unavailable. Using the document reader.'}
   }
   if(rawQuestion && (past.length || rawQuestion.length>90)){
     notice('Interpreting your question…');

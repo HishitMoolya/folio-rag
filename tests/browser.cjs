@@ -122,6 +122,51 @@ const assert=require('node:assert/strict');
     assert.equal(await page.evaluate(()=>session),null);
     assert.equal(await page.locator('#attachments .card').count(),1);
     console.log('Interrupted reads retain the attachment and never open an incomplete chat');
+    // Only the existing language worker is mocked. Use real solver weights.
+    await page.reload();
+    await mock();
+    for(const [body,question,answer,n] of [
+      ['January: $80\nFebruary: $100','What is the percentage change from January to February?',/25%/,2],
+      ['Mira is verified.\nIf someone is verified then they are active.\nIf someone is active then they are eligible.','Is Mira eligible?',/Yes\. The stated rules/,3],
+      ['Travel: $80\nBudget: $100','What percentage of the budget is travel?',/80%/,2]
+    ]){
+      await page.click('#fresh');
+      await page.setInputFiles('#files',{name:'facts.txt',mimeType:'text/plain',buffer:Buffer.from(body)});
+      await q.fill(question);
+      await send.click();
+      await page.waitForFunction(()=>!busy);
+      const result=page.locator('.answer').last();
+      assert.match(await result.innerText(),answer);
+      assert.match(await result.innerText(),/Folio Reasoner v1/);
+      assert.equal(await result.locator('.cite').count(),n);
+      await result.locator('.cite').last().click();
+      assert((await page.locator('.hit').allInnerTexts()).join(' ').includes(body.split('\n').at(-1)));
+      await page.click('#close');
+    }
+    console.log('Document reasoning with cited numbers and multi-hop rules passed');
+    const href=await page.locator('.devlink').getAttribute('href');
+    await page.goto(new URL(href,page.url()).href);
+    await page.waitForFunction(()=>document.querySelector('#state')?.textContent==='Complete');
+    assert.equal(await page.innerText('#answer'),'25%');
+    for(const [i,text] of ['25%','Yes','40%','Pune'].entries()){
+      await page.locator('#samples button').nth(i).click();
+      assert.equal(await page.innerText('#answer'),text);
+    }
+    await page.locator('#samples button').first().click();
+    await page.fill('#payload',JSON.stringify({op:'change',values:[100,60]}));
+    await page.click('#run');
+    assert.equal(await page.innerText('#answer'),'-40%');
+    await page.fill('#payload','{');
+    await page.click('#run');
+    assert.equal(await page.innerText('#state'),'Check input');
+    await page.click('#reset');
+    for(const [i,text] of ['index.cjs','folio_reasoner','core.js'].entries()){
+      await page.locator('#platform button').nth(i).click();
+      assert((await page.innerText('#snippet')).includes(text));
+    }
+    await page.setViewportSize({width:375,height:730});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    console.log('Developers playground, SDK samples and mobile checks passed');
     assert.deepEqual(errors,[]);
     console.log('Browser checks passed');
   }finally{await browser.close()}

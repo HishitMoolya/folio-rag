@@ -2,6 +2,16 @@
 
 [Open Folio](https://folio-rag-six.vercel.app/). Ask questions about up to six files in a browser. Click any citation to open a searchable text preview with the matching lines highlighted. One [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) checkpoint runs on your device. No account, API key or application server required. Extracted text, model notes, vectors and chats are saved in the current browser profile.
 
+## Reusable reasoning model
+
+[Open the Developers playground](https://folio-rag-six.vercel.app/developers/) · [Model card and weights](https://huggingface.co/hishitm/folio-reasoner-v1) · [SDK and training code](developers/README.md)
+
+Folio Reasoner v1 is a small local model for choosing arithmetic operations and scoring rule-based conclusions. Folio calls it for supported questions with clear labelled operands or explicit logical implications. It links each input to the underlying document. For other questions the Qwen document pipeline remains available. The two components have different roles. This model does not replace a general-purpose LLM.
+
+The model uses 1,251 filtered examples from three public Hugging Face datasets plus 860 synthetic examples. Held-out operator accuracy was 164/205 on the SVAMP subset and 31/74 on the GSM8K subset. The proof classifier matched 153/177 RuleTaker labels. These are individual task scores. See the model card for coverage and limitations.
+
+Run `node developers/test.cjs` to exercise the published weights, arithmetic, rules and graph operations. Try a document containing `January: $80` and `February: $100` on separate lines, then ask “What is the percentage change from January to February?”
+
 ## Run locally
 
 Use a recent desktop Chrome or Edge. From the project directory, run

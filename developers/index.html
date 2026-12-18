@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Folio Reasoner · Developers</title>
+<link rel="icon" href="../mark.svg">
+<link rel="stylesheet" href="./lab.css">
+<script defer src="./core.js"></script>
+<script defer src="./lab.js"></script>
+</head>
+<body>
+<header><nav>
+  <a class="home" href="../"><img src="../mark.svg" width="28" height="28" alt="">Folio</a>
+  <span class="slash">/</span><span>Developers</span>
+  <a class="push" href="#install">Quickstart</a>
+  <a href="https://github.com/hishitm/folio-rag/tree/main/developers">GitHub ↗</a>
+</nav></header>
+<main>
+  <div class="eyebrow">LOCAL INFERENCE &nbsp; / &nbsp; MIT LICENSE</div>
+  <h1>Folio Reasoner <span>v1.0.0</span></h1>
+  <p class="intro">Calculate from labelled values, check rules and trace relationships. Run the same model in your browser or your own project.</p>
+  <div class="links"><a href="https://huggingface.co/hishitm/folio-reasoner-v1">Model on Hugging Face ↗</a><a href="./model.json" download>Download weights ↓</a></div>
+  <section id="lab">
+    <h2>Playground</h2>
+    <div class="switch" id="samples" aria-label="Example">
+      <button aria-pressed="true">Growth</button><button>Eligibility</button><button>Profit margin</button><button>Graph lookup</button>
+    </div>
+    <div class="columns">
+      <form>
+        <label for="payload">Input <small id="method">solve</small></label>
+        <textarea id="payload" spellcheck="false" maxlength="20000" required></textarea>
+        <div class="actions"><button type="button" id="reset">Reset</button><button id="run" disabled>Run locally <span>▶</span></button></div>
+      </form>
+      <article>
+        <div class="bar">Output <small id="state" role="status">Loading model…</small></div>
+        <div aria-live="polite"><strong id="answer"></strong><p id="explain"></p></div>
+        <pre id="output" tabindex="0" aria-label="JSON result"></pre>
+      </article>
+    </div>
+    <p class="note">Edit the JSON and run it again. Inputs stay on this device. For repeatable calculations, specify the operation with <code>op</code>.</p>
+  </section>
+  <section id="install">
+    <h2>Use in your project</h2>
+    <p>Clone the public release. The runtime needs no API key or package dependencies.</p>
+    <div class="codebox"><pre id="clone">git clone https://huggingface.co/hishitm/folio-reasoner-v1
+cd folio-reasoner-v1
+node test.cjs</pre><button data-copy="clone">Copy</button></div>
+    <div class="switch" id="platform" aria-label="Runtime">
+      <button aria-pressed="true">Node.js</button><button>Python</button><button>Browser</button>
+    </div>
+    <div class="codebox"><pre id="snippet"></pre><button data-copy="snippet">Copy</button></div>
+    <p class="note" id="setup"></p>
+  </section>
+  <section>
+    <h2>How it was tested</h2>
+    <p>These scores measure individual tasks on filtered, held-out examples. They do not measure accuracy on arbitrary documents.</p>
+    <div class="record"><b>SVAMP</b><span>Arithmetic operator</span><strong>164 / 205</strong></div>
+    <div class="record"><b>GSM8K</b><span>Final operator</span><strong>31 / 74</strong></div>
+    <div class="record"><b>RuleTaker</b><span>Entailment classifier</span><strong>153 / 177</strong></div>
+    <p>The rule solver returned 77 supported answers and abstained on 100 cases. All 77 matched the labels. Check the inputs and operation before relying on a result.</p>
+    <a href="https://huggingface.co/hishitm/folio-reasoner-v1#training-and-evaluation">Read the evaluation and limitations ↗</a>
+  </section>
+  <footer><a href="../">← Document chat</a><a href="https://github.com/hishitm/folio-rag">Source code ↗</a></footer>
+</main>
+</body></html>

@@ -15,6 +15,12 @@ jobs:
         run: |
           for file in *.js tests/*.cjs; do node --check "$file"; done
           node tests/core.cjs
+          node developers/test.cjs
+          python3 - <<'PY'
+          from developers.folio_reasoner import reason
+          assert reason({"question":"What is the percentage change?", "values":[80,100]})["answer"] == 25
+          print("Python bridge passed")
+          PY
       - name: Prepare browser and sample documents
         run: |
           python3 tests/fixtures.py
