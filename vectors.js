@@ -137,14 +137,20 @@ const Vectors=(()=>{
     };
     for(const doc of docs){
       const profile=doc.profile;
+      // Reader summaries are retrieval hints. Always return original passages.
+      const sections=doc.reading?.complete?doc.reading.sections:[];
+      const topics=sections.map(s=>s.vector?cosine(s.vector,query):0);
+      let section=0;
       const scored=profile.parts.map(p=>{
+        while(section+1<sections.length && sections[section].end<p.start)section++;
+        const topicBoost=.12*Math.max(0,topics[section]||0);
         const sim=cosine(p.vector,query);
         const n=lexical.findIndex(l=>l.doc===doc && l.start<=p.end && l.end>=p.start);
-        return {...p,sim,score:sim+(n<0?0:.075/(1+n*.3))};
+        return {...p,sim,score:sim+topicBoost+(n<0?0:.075/(1+n*.3))};
       }).sort((a,b)=>b.score-a.score);
-      if(global) add(profile.map[0]);
+      if(global) add(sections[0]?.anchor||profile.map[0]);
       else if(compare) add(scored[0]);
-      candidates.push(...(global?profile.map.map(p=>({...p,score:cosine(p.vector,query)})):scored.slice(0,12)));
+      candidates.push(...(global?[...sections.map(s=>s.anchor),...profile.map].map(p=>({...p,score:cosine(p.vector,query)})):scored.slice(0,12)));
     }
     candidates.sort((a,b)=>b.score-a.score);
     if(!global && !compare && !lexical.length && (candidates[0]?.sim||0)<.16)return [];

@@ -12,6 +12,7 @@
   <script defer src="./rag.js"></script>
   <script defer src="./vectors.js"></script>
   <script defer src="./reason.js"></script>
+  <script defer src="./dialogue.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -81,11 +82,11 @@
           <div class="entry">
             <input type="file" id="files" multiple hidden>
             <button type="button" class="circle" id="add" data-icon="plus" aria-label="Add documents" title="Add documents"></button>
-            <textarea id="question" rows="1" maxlength="2000" placeholder="Ask anything about your files…" aria-label="Question"></textarea>
+            <textarea id="question" rows="1" maxlength="2000" placeholder="Say hello or ask about your files…" aria-label="Question"></textarea>
             <button type="submit" class="circle" id="send" data-icon="up" aria-label="Start chat" disabled></button>
           </div>
         </form>
-        <div id="firstRun">Local models download on first use. Your files stay in this browser.</div>
+        <div id="firstRun">Two local language models download on first use. Your files stay in this browser.</div>
         <div id="below"><span>PDF, Word, PowerPoint, Excel & more</span><button id="sample"><i data-icon="file"></i>Try a sample</button></div>
       </div>
     </div>

@@ -1,5 +1,10 @@
 // One local worker shares the runtime across embedding and generation tasks.
-let model,encoder,labels,device;
+let encoder;
+const models=new Map();
+const checkpoints={
+  reader:'onnx-community/Qwen2.5-0.5B-Instruct',
+  conversation:'HuggingFaceTB/SmolLM2-360M-Instruct'
+};
 function progress(name){
   return info=>{
     if(info.status==='progress' && info.total>1e6)
@@ -28,23 +33,28 @@ self.onmessage=async({data})=>{
     env.allowLocalModels=false;
     env.backends.onnx.wasm.numThreads=1;
     if(data.texts)return await embed(data.texts,pipeline);
-    if(!model){
+    const role=data.role==='conversation'?'conversation':'reader';
+    const name=role==='reader'?'Document reader':'Conversation model';
+    if(!models.has(role)){
       const adapter=await self.navigator.gpu?.requestAdapter().catch(()=>null);
-      device=adapter?'webgpu':'wasm';
-      const load=()=>pipeline('text-generation','onnx-community/Qwen2.5-0.5B-Instruct',{
-        device,dtype:'q4',progress_callback:progress('Loading local AI')
+      let device=adapter?'webgpu':'wasm';
+      const load=()=>pipeline('text-generation',checkpoints[role],{
+        device,dtype:'q4',progress_callback:progress(name)
       });
+      let model;
       try{model=await load()}catch(e){
         if(device!=='webgpu')throw e;
         device='wasm';model=await load();
       }
+      models.set(role,{model,device});
     }
-    self.postMessage({status:'Combining evidence · '+(device==='wasm'?'CPU':'WebGPU')});
-    const result=await model(data.messages,{max_new_tokens:260,do_sample:false,return_full_text:false,repetition_penalty:1.08});
+    const {model,device}=models.get(role);
+    self.postMessage({status:(data.label||name)+' · '+(device==='wasm'?'CPU':'WebGPU')});
+    const result=await model(data.messages,{max_new_tokens:data.limit||200,do_sample:false,return_full_text:false,repetition_penalty:1.08});
     const output=result[0].generated_text;
     self.postMessage({text:typeof output==='string'?output:output.at(-1).content});
   }catch(e){
     console.warn('Local inference failed',e.message);
-    self.postMessage({error:'Could not run the local '+(data.texts?'embedding':'answer')+' model. Check available memory and the model download.'});
+    self.postMessage({error:'Could not run the local '+(data.texts?'embedding':data.role==='conversation'?'conversation':'document')+' model. Check available memory and the model download.'});
   }
 };

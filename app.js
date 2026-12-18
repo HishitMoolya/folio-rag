@@ -43,8 +43,9 @@ function notice(t='',error=false){$('notice').textContent=t;$('notice').classNam
 function resize(){q.style.height='auto';q.style.height=Math.min(136,q.scrollHeight)+'px';controls()}
 function controls(){
   q.disabled=busy;
-  send.disabled=!stop && !Rag.canSend(files(),!!session,q.value,busy);
-  send.title=stop?'Stop processing':!files().length?'Add a document first':session?'Send question':'Start chat';
+  const greet=!busy && !files().length && Dialogue.social(q.value);
+  send.disabled=!stop && !greet && !Rag.canSend(files(),!!session,q.value,busy);
+  send.title=stop?'Stop processing':greet?'Send message':!files().length?'Add a document first':session?'Send question':'Start chat';
   send.setAttribute('aria-label',send.title);
   icon(send,stop?'stop':'up');
   for(const id of ['fresh','add','sample','mode']) $(id).disabled=busy;
@@ -96,7 +97,7 @@ function navigate(next,force=false){
 $('fresh').onclick=()=>navigate(null);
 $('help').onclick=()=>modal('How Folio works',
   para('Attach up to six documents with + or drag them here. Click a file to preview its extracted text. Send just a file to start, or add your first question. Shift + Enter adds a new line.'),
-  para('Local AI embeds the entire extracted text, estimates the document type, checks figures and dates, and uses relevant evidence to answer. Ask “Check for errors” to review possible inconsistencies. Always verify important claims.'),
+  para('Local AI reads the document in sections. Qwen reads and answers from original sources. SmolLM handles conversation and follow-up questions. A greeting alone does not open a document session. Ask “Check for errors” to review possible inconsistencies. Always verify important claims.'),
   para('Raw text and chats are in memory. Reloading clears them. Embeddings, locations and document types are saved in IndexedDB for reuse. They can contain sensitive information. Clear saved vectors on shared devices. Model downloads are cached separately.'),
   para('Supported extensions (25 MB per file) — '+Reader.types.join(', ')+'. Scans need OCR first. Line numbers refer to extracted text, so page layout may differ.'),button('Clear saved vectors',async()=>{
     if(busy){notice('Wait for the current operation to finish.');return}
@@ -113,7 +114,7 @@ $('mode').onclick=()=>{
     const b=button(label,()=>modeChoice(value),'option'+(ai===value?' active':''));
     b.append(el('small','',detail));return b;
   };
-  const local=option('Local AI','Analyze the entire file with MiniLM and synthesize answers with Qwen2.5 0.5B. First use downloads several hundred MB.',true);
+  const local=option('Local AI','Qwen2.5 reads each section. SmolLM2 interprets your questions and follow-ups. MiniLM finds evidence. First use downloads several hundred MB and large files can take time.',true);
   modal('Answer mode',option('Sources only','Inspect the evidence found by semantic search without generating text.',false),local,
     para('Both modes use a local vector index. If an answer fails citation checks, Folio links to the evidence and flags the uncertainty.'));
 };
@@ -213,6 +214,14 @@ function renderTurn(turn){
     }
     ans.append(section);
   }
+  if(turn.outline?.length){
+    const box=el('details');
+    box.append(el('summary','','Reader’s outline · '+turn.outline.length+' sections'));
+    for(const s of turn.outline){
+      const p=para((s.summary||'Source section')+' ');p.append(cite(s.anchor));box.append(p);
+    }
+    ans.append(box);
+  }
   if(turn.generated){
     ans.append(el('small','','Local AI · Check the cited text'));
     for(const part of turn.generated.split(/(\[\d+\])/g)){
@@ -260,7 +269,7 @@ function render(){
       for(const text of prompts)$('suggestions').append(button(text,()=>{q.value=text;resize();$('composer').requestSubmit()}));
     }
   }
-  q.placeholder=session?'Ask a follow-up…':'Ask anything about your files…';
+  q.placeholder=session?'Ask a follow-up…':'Say hello or ask about your files…';
   attachments();historyList();resize();
   $('thread').scrollTop=$('thread').scrollHeight;
 }
@@ -286,12 +295,20 @@ function runModel(input){
 const embed=texts=>runModel({texts});
 async function prepare(docs){
   for(const d of docs){
-    if(d.profile?.parts)continue;
+    if(!d.profile?.parts){
     notice('Reading all '+d.lines.length.toLocaleString()+' lines · '+d.name);
     try{d.profile=await Vectors.prepare(d,embed,notice)}
     catch(e){
       if(e.message==='Processing stopped.')throw e;
       d.profile={type:d.ext.toUpperCase(),error:e.message};
+    }
+    }
+    if(ai && !d.reading?.complete){
+      try{await Dialogue.read(d,runModel,embed,notice)}
+      catch(e){
+        if(e.message==='Processing stopped.')throw e;
+        d.reading??={sections:[]};d.reading.error=e.message;
+      }
     }
     d.facts=Reason.inspect(d);
   }
@@ -301,20 +318,51 @@ function overview(docs,issues){
     detail:issues.length?issues.length+' potential issue'+(issues.length===1?'':'s')+' found. Ask “Check for errors” for details.':'The document type is estimated from the text.',
     rows:docs.map(d=>{
       const p=d.profile;
-      return {text:(docs.length>1?d.name+' · '+p.type+' · ':'')+(p.parts?p.parts.length+' semantic passages · '+(p.cached?'reused saved vectors':p.saved?'indexed on this device':'in memory only'):'Vector indexing unavailable. '+p.error),
+      const read=d.reading;
+      const progress=read?.complete?' · '+read.total+' section'+(read.total===1?'':'s')+' analyzed':read?.error?' · Reader incomplete. '+read.error:'';
+      return {text:(docs.length>1?d.name+' · '+p.type+' · ':'')+(p.parts?p.parts.length+' semantic passages · '+(p.cached?'reused saved vectors':p.saved?'indexed on this device':'in memory only'):'Vector indexing unavailable. '+p.error)+progress,
         refs:[lineRefForDoc(d)]};
     })};
 }
 function lineRefForDoc(doc){
   return {doc,start:0,end:Math.min(1,doc.lines.length-1),text:doc.lines.slice(0,2).map(l=>l.text).join(' ')};
 }
-async function answer(turn,previous){
-  const {docs,idx}=session,question=turn.q,issues=Reason.review(docs);
+async function answer(turn){
+  const {docs,idx}=session;
+  const rawQuestion=turn.q;
+  const past=Dialogue.history(session.turns);
+  const kind=Dialogue.social(rawQuestion);
   turn.facts=[];turn.message='';
+  let rawPlan='';
+  if(kind){
+    turn.social=true;
+    if(ai && kind==='chat'){
+      try{
+        const reply=await runModel({role:'conversation',messages:Dialogue.smallTalk(kind,rawQuestion,true),limit:44,label:'Replying…'});
+        turn.message=Dialogue.friendly(kind,reply,true);return;
+      }catch(e){if(e.message==='Processing stopped.')throw e}
+    }
+    turn.message=Dialogue.fallback(kind,true);return;
+  }
+  if(ai && rawQuestion){
+    notice('Interpreting your question…');
+    try{
+      rawPlan=await runModel({role:'conversation',label:'Understanding the question…',messages:Dialogue.planPrompt(rawQuestion,past),limit:54});
+      turn.planned=true;
+    }catch(e){
+      if(e.message==='Processing stopped.')throw e;
+      turn.reason='The conversation model was unavailable. Used your original question.';
+    }
+  }
+  const plan=Dialogue.resolve(rawQuestion,past,rawPlan);
+  if(plan.chat){turn.social=true;turn.message=Dialogue.friendly('chat',plan.chat,true);return}
+  const question=plan.spoken,previous=plan.context,issues=Reason.review(docs);
+  if(ai && docs.some(d=>!d.reading?.complete))turn.reason='Full-document analysis was incomplete. The available source text is still searchable.';
   const review=Reason.isReview(question);
   const typeOnly=/\b(what (kind|type|sort) of (file|document)|identify (the |this )?(document|file) type|what document is this)\b/i.test(question);
   if(!question || (typeOnly && !review && !/summar|explain|why| and /i.test(question))){
     turn.facts.push(overview(docs,issues));
+    turn.outline=docs.flatMap(d=>d.reading?.sections||[]);
     turn.message=!question?'What would you like to know?':'';
     return;
   }
@@ -337,8 +385,7 @@ async function answer(turn,previous){
   if(docs.every(d=>d.profile.parts)){
     notice('Searching the vector database…');
     try{
-      const follow=/\b(it|they|that|those|their|its|them|more|why|how so|what about)\b/i.test(question);
-      const [vector]=await embed([follow && previous?question+' '+previous.slice(0,240):question]);
+      const [vector]=await embed([plan.query]);
       sources=Vectors.search(docs,vector,lexical,turn.summary,turn.compare);
       if(!sources.length && lexical.length)sources=lexical;
     }catch(e){
@@ -357,13 +404,13 @@ async function answer(turn,previous){
   const purpose=review?'review':turn.summary?'overview':'answer';
   notice('Analyzing evidence…');
   const messages=Rag.prompt(question,sources,previous,purpose);
-  const raw=await runModel({messages});
+  const raw=await runModel({role:'reader',messages,label:'Answering from source passages…'});
   turn.generated=Rag.validate(raw,sources);
   if(!turn.generated && !/UNKNOWN/i.test(raw)){
     notice('Checking the answer against its sources…');
     const retry=messages.slice();
     retry[retry.length-1]={role:'user',content:messages.at(-1).content+'\nAnswer with one supported sentence and the exact source ID in brackets. Do not invent facts. Use UNKNOWN if uncertain.'};
-    turn.generated=Rag.validate(await runModel({messages:retry}),sources);
+    turn.generated=Rag.validate(await runModel({role:'reader',messages:retry,label:'Checking sources…'}),sources);
   }
   if(!turn.generated)turn.message=review?'I couldn’t verify any further issue from the selected passages.':'I couldn’t verify an answer against the cited text. Open the supporting passages to inspect the evidence.';
   if(turn.generated && review)turn.reason='Model observations are tentative. Check the cited passages before treating them as errors.';
@@ -372,10 +419,14 @@ $('composer').onsubmit=async e=>{
   e.preventDefault();
   if(stop){stop();return}
   const question=q.value.trim();
+  if(!busy && !files().length && Dialogue.social(question)){
+    notice(Dialogue.fallback(Dialogue.social(question),false));q.value='';resize();q.focus();return;
+  }
   if(!Rag.canSend(files(),!!session,question,busy))return;
   busy=true;controls();
   try{
     const docs=files();
+    notice('Preparing documents…');
     await prepare(docs);
     const idx=pending.length?Rag.index(docs):session.idx;
     if(!session){
@@ -383,10 +434,9 @@ $('composer').onsubmit=async e=>{
       chats.unshift(session);
     }
     session.docs=docs;session.idx=idx;
-    const previous=session.turns.filter(t=>t.q).at(-1)?.q||'';
-    const turn={q:question,docs:pending,waiting:true,message:'Reviewing the document…'};
+    const turn={q:question,docs:pending,waiting:true,message:Dialogue.social(question)?'Replying…':'Reviewing the document…'};
     session.turns.push(turn);pending=[];q.value='';render();notice();
-    await answer(turn,previous);
+    await answer(turn);
     turn.waiting=false;notice();
   }catch(err){
     const t=session?.turns.at(-1);
