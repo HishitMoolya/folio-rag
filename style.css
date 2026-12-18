@@ -138,3 +138,6 @@ h2{margin:0;font-size:18px;font-weight:600}
 #suggestions button{font-size:12px}
 #workspace{justify-content:safe center}
 @media(max-width:520px){#welcome p{padding:0 16px}}
+
+#authorize,.option.active#cloudMode{background:var(--tint);color:var(--accent);font-weight:600}
+.fact p:empty{display:none}

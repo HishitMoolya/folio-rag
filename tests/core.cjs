@@ -93,4 +93,16 @@ check(!Rag.validate('The budget is ₹80,000 [1].',evidence),'do not substitute 
 check(!!Rag.validate('Marketing is ₹80,000 [1].',evidence),'valid subamount');
 check(!Rag.validate('The launch is Monday [1].',evidence),'unrelated claim');
 check(!Rag.validate('Marketing is ₹80,000 [1]. Budget is ₹480,000.',evidence),'uncited separate claim');
+const Brief=require('../brief.js');
+const cv=documentWith('Alex Rivera\nSystems Engineer candidate | Portland\nexample.com/contact\nPROFILE\nEngineering graduate seeking an entry-level Systems Engineer role. Automated reports.\nSKILLS\nJava, SQL\nEDUCATION\nBachelor of Engineering','Example-CV.pdf');
+const summary=Brief.build(cv);
+check(Brief.requested('what is it about'),'it means the attached document after hello');
+check(Brief.requested('What’s this document about?'),'contractions');
+check(!Brief.requested('What about marketing?'),'specific follow-up');
+check(!Brief.requested('What does the contract say about cancellation?'),'scoped query');
+check(summary.title.includes('Alex Rivera') && summary.rows[0].text.includes('Systems Engineer'),'CV identity and target');
+check(summary.rows.some(row=>row.text.includes('automated reports')),'short profile summary');
+check(summary.rows.every(row=>row.refs.length && row.refs.every(ref=>ref.doc===cv && ref.start<=ref.end && cv.lines[ref.start])),'all overview claims have source ranges');
+check(!summary.rows.some(row=>row.text.includes('example.com')),'skip contact details');
+check(Brief.build(documentWith('Community Garden Plan\nThe project provides accessible space for vegetables and herbs.')).rows.length===2,'generic document overview');
 console.log(passed+' checks passed');

@@ -32,3 +32,22 @@ pdf += "xref\n0 6\n0000000000 65535 f \n"
 pdf += "".join(f"{pos:010d} 00000 n \n" for pos in offsets)
 pdf += f"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n"
 (out / "report.pdf").write_bytes(pdf.encode("ascii"))
+
+# Fictional CV for the greeting-to-overview regression. Never upload real CVs here.
+cv_lines = [
+    "Alex Rivera",
+    "Systems Engineer candidate | Portland",
+    "example.com/profile",
+    "PROFILE",
+    "Engineering graduate seeking an entry-level Systems Engineer role.",
+    "Automated production reports. Built web applications with Java and SQL.",
+    "SKILLS",
+    "Java, SQL, Linux",
+    "EDUCATION",
+    "Bachelor of Engineering"
+]
+cv_stream = "BT /F1 12 Tf 48 730 Td 20 TL " + " T* ".join(f"({s}) Tj" for s in cv_lines) + " ET\n"
+head = pdf.split("5 0 obj")[0]
+body = head + f"5 0 obj\n<< /Length {len(cv_stream)} >>\nstream\n{cv_stream}endstream\nendobj\n"
+tail = pdf[start:].replace(f"startxref\n{start}", f"startxref\n{len(body)}")
+(out / "Example-CV.pdf").write_bytes((body + tail).encode("ascii"))
