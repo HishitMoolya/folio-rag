@@ -118,7 +118,7 @@ $('fresh').onclick=()=>navigate(null);
 $('help').onclick=()=>modal('How Folio works',
   para('Attach up to six documents with + or drag them here. Click a file to preview its extracted text. Send just a file to start, or add your first question. Shift + Enter adds a new line.'),
   para('Folio Reasoner handles supported calculations and logic locally. Open Developers for the reusable model and examples.'),
-  para('One Qwen model reads each extracted section, builds the search index and answers questions. Long files take longer. Check important claims by opening their citations. Ask “Check for errors” to flag possible inconsistencies.'),
+  para('LangChain.js coordinates local retrieval and citation checks. MiniLM searches and reranks passages. Qwen reads sections and answers questions. MobileBERT checks generated paraphrases against their sources. Long files take longer. Check important claims by opening their citations. Ask “Check for errors” to flag possible inconsistencies.'),
   para('This browser saves extracted text, vectors and chat history on this device. Anyone using this browser profile can open saved chats. Delete individual chats in the sidebar or clear all saved chats below. The model download is cached separately.'),
   para('Supported extensions (25 MB per file) — '+Reader.types.join(', ')+'. Scans need OCR first. Line numbers refer to extracted text.'),
   button('Clear all saved chats and documents',async()=>{
@@ -248,6 +248,11 @@ function renderTurn(turn){
   if(passages.length && !turn.excerpts){
     const box=el('details');
     box.append(el('summary','','View supporting passages ('+passages.length+')'));
+    if(turn.audit){
+      const a=turn.audit;
+      box.append(el('small','',a.engine+' · '+a.candidates+' candidates · '+(a.reranked?'reranked · ':'')+
+        a.passages+' selected · '+a.verified+' supported sentence'+(a.verified===1?'':'s')));
+    }
     for(const p of passages){const excerpt=para(p.text+' ');excerpt.append(cite(p));box.append(excerpt)}
     ans.append(box);
   }
@@ -286,7 +291,7 @@ function render(){
 // One request at a time. A cancellation terminates inference without sending any data.
 function runModel(input){
   return new Promise((resolve,reject)=>{
-    worker??=new Worker('./model.js?v=single2',{type:'module'});
+    worker??=new Worker('./model.js?v=rag3',{type:'module'});
     let timer;
     function reset(){clearTimeout(timer);timer=setTimeout(()=>fail('The local model timed out.'),300000)}
     function finish(){clearTimeout(timer);stop=null;controls()}
@@ -296,8 +301,8 @@ function runModel(input){
     worker.onmessage=({data})=>{
       reset();
       if(data.status)return notice(data.status);
-      if(data.error)return fail(data.error);
-      finish();resolve(data.vectors??data.text);
+      if(data.error){finish();reject(Error(data.error));return}
+      finish();resolve(data.scores??data.vectors??data.text);
     };
     reset();controls();worker.postMessage(input);
   });
@@ -305,7 +310,8 @@ function runModel(input){
 const embed=texts=>runModel({texts});
 async function prepare(docs){
   for(const d of docs){
-    if(d.profile?.indexed && d.reading?.complete)continue;
+    if(d.profile?.indexed && d.reading?.complete && d.profile.indexVersion===Evidence.version)continue;
+    if(d.profile?.indexed)notice('Updating the saved search index · '+d.name);
     notice('Reading all '+d.lines.length.toLocaleString()+' lines · '+d.name);
     d.profile??={type:Vectors.classify(d),parts:Vectors.segments(d).map(p=>({...p,doc:d}))};
     await Dialogue.read(d,runModel,notice);
@@ -327,10 +333,14 @@ function overview(docs,issues){
 function lineRefForDoc(doc){
   return {doc,start:0,end:Math.min(1,doc.lines.length-1),text:doc.lines.slice(0,2).map(l=>l.text).join(' ')};
 }
-function applyVerified(turn,raw){
-  const result=Rag.verify(raw,turn.passages);
-  turn.generated=result.text;
-  if(result.partial)turn.reason='I left out claims that did not pass the citation check.';
+async function grounded(turn,question,query,previous,purpose){
+  if(!globalThis.FolioChain)throw Error('The local LangChain bundle is missing. Reload the site or run npm run build.');
+  const result=await FolioChain.answer({docs:session.docs,idx:session.idx,question,query,previous,purpose,
+    compare:turn.compare,model:runModel,notice});
+  turn.passages=result.passages;
+  turn.generated=result.generated;
+  turn.audit=result.audit;
+  if(result.warnings.length)turn.reason=result.warnings.join(' ');
 }
 async function answer(turn){
   const {docs,idx}=session;
@@ -362,20 +372,11 @@ async function answer(turn){
       turn.facts=briefs;
       return;
     }
-    const doc=docs[0],parts=doc.profile.parts;
-    const sample=parts.length<=8?parts:Array.from({length:8},(_,i)=>{
-      const start=Math.floor(parts.length*i/8),end=Math.floor(parts.length*(i+1)/8);
-      if(i===0)return parts[0];
-      if(i===7)return parts.at(-1);
-      return doc.reading.sections.find(s=>s.anchor.start>=parts[start].start && s.anchor.end<=parts[end-1].end)?.anchor||parts[start];
-    });
-    turn.passages=sample.map((p,i)=>({...p,id:i+1}));
     try{
-      const messages=Rag.prompt(rawQuestion,turn.passages,'','overview');
-      const raw=await runModel({messages,label:'Summarizing the document…',limit:140});
-      applyVerified(turn,raw);
+      await grounded(turn,rawQuestion,rawQuestion,'','overview');
     }catch(e){
       if(e.message==='Processing stopped.')throw e;
+      turn.reason='The generated overview was unavailable. Showing details from the original document.';
     }
     if(!turn.generated){turn.facts=briefs;turn.passages=[]}
     return;
@@ -424,26 +425,8 @@ async function answer(turn){
   if(review && issues.length && !/explain|why|reason|argument|logic|assumption|grammar|typo|writing|style/i.test(question))return;
   turn.summary=review||general||/summar|overview|key (points|findings|takeaways)|main (idea|point)|highlights|explain (it|this document)/i.test(question);
   turn.compare=/compare|across|both|difference|versus|contrast/i.test(question);
-  const lexical=Rag.retrieve(idx,question,previous);
-  const [vector]=await embed([Rag.semanticQuery(plan.query)]);
-  const sources=Vectors.search(docs,vector,lexical,turn.summary,turn.compare);
-  turn.passages=sources;
-  if(!sources.length){
-    turn.message='I couldn’t find enough evidence for that. Which section should I use?';
-    return;
-  }
-  const purpose=review?'review':turn.summary?'overview':'answer';
-  notice('Analyzing evidence…');
-  const messages=Rag.prompt(question,sources,previous,purpose);
-  const raw=await runModel({messages,label:'Answering from source passages…'});
-  applyVerified(turn,raw);
-  if(!turn.generated && !/UNKNOWN/i.test(raw)){
-    notice('Checking the answer against its sources…');
-    const retry=messages.slice();
-    retry[retry.length-1]={role:'user',content:messages.at(-1).content+'\nAnswer with one supported sentence and the exact source ID in brackets. Do not invent facts. Use UNKNOWN if uncertain.'};
-    applyVerified(turn,await runModel({messages:retry,label:'Checking sources…'}));
-  }
-  if(!turn.generated)turn.message=review?'I couldn’t verify any further issue from the selected passages.':/UNKNOWN/i.test(raw)?'I couldn’t find enough evidence in the selected passages to answer that.':'The answer didn’t pass the citation check. Try asking about a specific section or figure.';
+  await grounded(turn,question,plan.query,previous,review?'review':turn.summary?'overview':'answer');
+  if(!turn.generated)turn.message=review?'I couldn’t verify any further issue from the selected passages.':'I couldn’t verify an answer from the document. The passages below show what I checked.';
   if(turn.generated && review)turn.reason='Model observations are tentative. Check the cited passages before treating them as errors.';
 }
 $('composer').onsubmit=async e=>{

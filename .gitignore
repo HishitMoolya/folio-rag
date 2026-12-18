@@ -9,3 +9,5 @@ test-results/
 **/__pycache__/
 **/examples.local.json
 **/*.retrained.json
+
+dist/

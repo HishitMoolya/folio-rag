@@ -1,0 +1,13 @@
+{
+  "name": "folio-document-chat",
+  "private": true,
+  "version": "2.0.0",
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node tests/core.cjs && node developers/test.cjs"
+  },
+  "dependencies": {
+    "@langchain/core": "1.1.36",
+    "esbuild": "0.25.12"
+  }
+}

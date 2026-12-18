@@ -9,6 +9,7 @@ const assert=require('node:assert/strict');
     page.on('pageerror',e=>console.error(e.message));
     page.on('requestfailed',r=>console.error(new URL(r.url()).hostname,r.failure().errorText));
     await page.goto('http://127.0.0.1:8080/');
+    assert(await page.evaluate(()=>!!globalThis.FolioChain),'LangChain.js must load');
     // Log synthetic model output for diagnosis, never user documents.
     await page.evaluate(()=>{
       const validate=Rag.validate;
@@ -35,6 +36,9 @@ const assert=require('node:assert/strict');
       assert.match(answer,/480,?000/);
       await page.locator('.answer .cite').first().click();
       assert.match((await page.locator('.hit').allInnerTexts()).join(' '),/480,000/);
+      const audit=await page.evaluate(()=>session.turns[0].audit);
+      console.log('Synthetic audit',audit);
+      assert(audit.engine==='LangChain.js' && audit.reranked && audit.verified>0);
       console.log('Local generation and citation check passed');
       await page.click('#close');
       await page.fill('#question','hello');
@@ -95,7 +99,7 @@ const assert=require('node:assert/strict');
       await page.reload();
       await page.locator('.chat').first().click();
       await page.waitForFunction(()=>!busy);
-      assert(await page.evaluate(()=>session.docs[0].reading.complete && session.docs[0].profile.parts.every(p=>p.vector.length===2048)));
+      assert(await page.evaluate(()=>session.docs[0].reading.complete && session.docs[0].profile.parts.every(p=>p.vector.length===384)));
       await page.fill('#question','Check for errors');await page.click('#send');
       await page.waitForFunction(()=>!busy);
       assert.match(await page.locator('.answer').last().innerText(),/Invalid date/);
@@ -129,6 +133,22 @@ const assert=require('node:assert/strict');
       assert.match((await page.locator('.hit').allInnerTexts()).join(' '),/Oslo/);
       await page.click('#close');
       console.log('Last-line answer after reloading a multi-section document passed');
+      const benchmark=await page.evaluate(async()=>{
+        const question='How soon can buyers get their money back?';
+        const rank=await runModel({task:'rank',pairs:[
+          [question,'The merchant reimburses buyers within seven days of a return.'],
+          [question,'Shipping proceeds from the warehouse near the airport.']
+        ]});
+        const check=await runModel({task:'check',pairs:[
+          ['The car is blue.','The car is blue.'],
+          ['The car is blue.','The car is red.']
+        ]});
+        return {rank,check};
+      });
+      console.log('Synthetic rerank and verification',JSON.stringify(benchmark));
+      assert(benchmark.rank[0]>benchmark.rank[1]);
+      assert(benchmark.check[0][0]>.55 && benchmark.check[1][2]>.2);
+      console.log('Independent local reranking and contradiction checks passed');
       const result=await page.evaluate(async()=>{
         const [question,yes,no]=await embed(['When can I get my money back?','The merchant reimburses buyers within seven days of a return.','The warehouse opens early each morning for shipping and delivery.']);
         return [Vectors.cosine(question,yes),Vectors.cosine(question,no)];

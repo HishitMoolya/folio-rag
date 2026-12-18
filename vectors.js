@@ -90,6 +90,7 @@ const Vectors=(()=>{
       s.anchor.vector=features.get(s.anchor.text);
     }
     doc.profile.map=outline(parts,mean(parts.map(p=>p.vector)));
+    doc.profile.indexVersion=Evidence.version;
     doc.profile.indexed=true;
   }
   function search(docs,query,lexical=[],global=false,compare=false){

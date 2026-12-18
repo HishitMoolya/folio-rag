@@ -25,10 +25,12 @@ jobs:
         run: |
           python3 tests/fixtures.py
           npm install --no-save --ignore-scripts playwright@1.56.1
+          npm run build
+          cp -R fixtures dist/
           npx playwright install chromium --only-shell
       - name: Exercise chat and document readers
         run: |
-          python3 -m http.server 8080 --bind 127.0.0.1 &
+          python3 -m http.server 8080 --directory dist --bind 127.0.0.1 &
           server=$!
           trap 'kill "$server"' EXIT
           node tests/browser.cjs
@@ -51,10 +53,12 @@ jobs:
         run: |
           python3 tests/fixtures.py
           npm install --no-save --ignore-scripts playwright@1.56.1
+          npm run build
+          cp -R fixtures dist/
           npx playwright install chromium --only-shell
       - name: Verify a real model answer in Chromium
         run: |
-          python3 -m http.server 8080 --bind 127.0.0.1 &
+          python3 -m http.server 8080 --directory dist --bind 127.0.0.1 &
           server=$!
           trap 'kill "$server"' EXIT
           node tests/inference.cjs

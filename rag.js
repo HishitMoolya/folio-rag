@@ -220,6 +220,6 @@ const Rag = (() => {
   function canSend(files,started,question,busy) {
     return !busy && files.length>0 && files.every(f=>f.lines?.length) && (!started || !!question.trim());
   }
-  return {index,retrieve,prompt,validate,verify,normalizeQuestion,semanticQuery,location,canSend};
+  return {claims,index,retrieve,prompt,validate,verify,normalizeQuestion,semanticQuery,location,canSend};
 })();
 if(typeof module!=='undefined') module.exports=Rag;

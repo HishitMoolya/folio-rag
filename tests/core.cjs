@@ -135,4 +135,15 @@ const extended=documentWith('EDUCATION\nB.Tech. in Computer Science\nExample Uni
 extended.profile={parts:Vectors.segments(extended).map(p=>({...p,doc:extended,vector:p.start?[1,0]:[0,1]}))};
 const ranked=Vectors.search([extended],[1,0],Rag.retrieve(Rag.index([extended]),'degree details'));
 check(ranked[0].text.includes('B.Tech.'),'strong keyword evidence survives conflicting vector scores');
+const Evidence=require('../evidence.js');
+const mixedPool=Evidence.candidates([extended],['degree details'],[[1,0]],Rag.retrieve(Rag.index([extended]),'degree details'));
+check(mixedPool.some(x=>x.p.text.includes('B.Tech.')),'lexical evidence in hybrid pool');
+const selected=Evidence.select(mixedPool,mixedPool.map(x=>x.p.text.includes('B.Tech.')?8:-5));
+check(selected[0].text.includes('B.Tech.') && selected.every((p,i)=>p.id===i+1),'relevance sorting and source IDs');
+const checks=Evidence.checks('The car is blue [1]. The car is red [1].',[{text:'The car is blue.'}],Rag.claims);
+const verdict=Evidence.decide(checks,[[.01,.01,.98]]);
+check(verdict.text==='The car is blue [1].' && verdict.partial,'omit contradiction');
+check(!Evidence.decide(checks.slice(1),[]).text,'fail closed when entailment unavailable');
+check(!Evidence.decide(checks.slice(1),[[.2,.79,.01]]).text,'neutral evidence is insufficient');
+check(Evidence.queries('Compare Paris versus Rome','Compare Paris versus Rome','').includes('Rome'),'split comparisons');
 console.log(passed+' checks passed');

@@ -16,6 +16,8 @@ const assert=require('node:assert/strict');
       await page.evaluate(()=>{
         runModel=async data=>{
           if(data.texts)return data.texts.map(()=>Float32Array.of(1,0));
+          if(data.task==='rank')return data.pairs.map((_,i)=>-i);
+          if(data.task==='check')return data.pairs.map(()=>[.98,.01,.01]);
           if(data.label.startsWith('Reading'))return 'Document | Summary';
           if(data.label.startsWith('Understanding'))return '';
           const text=data.messages.at(-1).content;
@@ -42,6 +44,8 @@ const assert=require('node:assert/strict');
     await page.getByText(/The approved budget/).waitFor();
     await page.click('#close');
     await send.click();
+    await page.waitForFunction(()=>!busy);
+    assert.equal(await page.evaluate(()=>session.turns[0].audit?.engine),'LangChain.js');
     await page.locator('.answer .cite').first().click();
     assert.match((await page.locator('.hit').allInnerTexts()).join(' '),/480,000/);
     await page.click('#close');
