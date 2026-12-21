@@ -1,10 +1,18 @@
 # Folio · Local document chat
 
-[![Test Folio](https://github.com/hishitm/folio-rag/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/hishitm/folio-rag/actions/workflows/test.yml)
+[![Test Folio](https://github.com/HishitMoolya/folio-rag/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/HishitMoolya/folio-rag/actions/workflows/test.yml)
 
 **[Open Folio](https://folio-rag-six.vercel.app/)** · [Architecture](ARCHITECTURE.md) · [Run locally](#run-locally) · [Deploy](#deployment) · [Developers](https://folio-rag-six.vercel.app/developers/)
 
 Ask questions about up to six files in one chat. Follow a citation to the exact extracted lines, compare evidence across files, or check a reported total. Folio runs in your browser without an account or API key.
+
+## Try a two-document question
+
+1. Download [the order](examples/order.txt) and [the supplier directory](examples/directory.txt) as plain text. Add both to the same chat.
+2. Ask **Where is the headquarters of the supplier of Atlas?** The expected answer is Lisbon. Follow both citations to check the supplier and the city.
+3. Add [the conflicting update](examples/update.txt) and ask again. The answer should surface both cities for review.
+
+Use the sample files before uploading anything private. The first run can take time while the browser downloads the models.
 
 ## Architecture
 
@@ -76,10 +84,6 @@ For GitHub Pages or another static host, publish the **contents of a clean `dist
 4. `reason.js` checks all extracted lines for recognizable issues. Ask **Check for errors** for invalid calendar dates, reversed periods, conflicting fields, missing values and mismatched simple totals. Findings link to the values used. Timeline queries merge overlapping periods and exclude gaps. Averages, sums and pairwise differences are calculated for simple, consistently labelled data. Inspect the listed inputs to verify scope.
 5. [Qwen2.5-0.5B-Instruct](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) reads sections and generates cited answers. The local verifier checks citation IDs, terms, number ranges and negation. For generated paraphrases it also uses [MobileBERT MNLI](https://huggingface.co/Xenova/mobilebert-uncased-mnli) to estimate whether each claim follows from its cited evidence. If verification fails, the app can retry once or withhold unsupported text. If the verifier is unavailable, only exact sentence matches survive this step. Structured computations and extractive overviews have their own line references and bypass neural verification. These checks reduce unsupported answers but do not guarantee accuracy.
 6. Expand **View supporting passages** on a generated answer to see candidate counts, selected passages, supported sentences and clickable source lines. Models run on the device. On first use the embedding, reranking and verification downloads add roughly 73 MB to the main model download. A browser may need to download them again if it cannot cache them.
-
-## Trace an answer across documents
-
-Attach a file containing “The supplier of Atlas is Northwind.” and another containing “Northwind | headquarters | Lisbon”. Ask “Where is the headquarters of the supplier of Atlas?” The structured solver can follow those relationships and cite both files. If an additional source says “Northwind headquarters: Rome”, Folio reports conflicting values instead of picking a city. This route requires explicit relationships in supported field, sentence or three-column formats. Free-form questions use the retrieval pipeline.
 
 ## Try the checks
 
